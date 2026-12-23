@@ -360,6 +360,7 @@ local function summonOnce()
 end
 
 local autoActive = false
+local setState
 
 local function stopAuto(reason)
     autoActive = false
@@ -479,7 +480,7 @@ status.TextXAlignment = Enum.TextXAlignment.Left
 status.Parent = win
 ui.status = status
 
-local function setState(s, text, col)
+setState = function(s, text, col)
     STATE = s
     if ui.status then
         ui.status.Text = text or s
