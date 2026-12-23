@@ -161,26 +161,39 @@ end
 -- ============ AUTO ============
 local AUTO = {
     on      = false,
-    targets = "Mythic, Legendary, Shiny",
+    targets = "Mythic, Legendary, Shiny",  -- legacy text mode (если pairs пустой)
     pulls   = 0,
     max     = 300,
+    pairs   = {},   -- {id=<unitId>, trait=<traitKey|"">, name=<имя>, traitText=<текст>}
 }
 local STATE_FILE = "mdrb_auto.txt"
 local unitsConst, traitsConst, unitByNum, bannersConst, itemType
+local SEP = "\30"
 
 local function saveAuto()
-    local t = tostring(AUTO.on) .. "\n" .. AUTO.targets .. "\n" .. tostring(AUTO.pulls)
-    pcall(writefile, STATE_FILE, t)
+    local out = { tostring(AUTO.on), AUTO.targets, tostring(AUTO.pulls) }
+    for _, p in ipairs(AUTO.pairs) do
+        out[#out + 1] = table.concat({ tostring(p.id), tostring(p.trait), tostring(p.name), tostring(p.traitText) }, SEP)
+    end
+    pcall(writefile, STATE_FILE, table.concat(out, "\n"))
 end
 
 local function loadAuto()
     if type(readfile) ~= "function" then return end
     local ok, t = pcall(readfile, STATE_FILE)
     if not ok or type(t) ~= "string" then return end
-    local a, b, c = t:match("([^\n]*)\n([^\n]*)\n([^\n]*)")
-    if a ~= nil then AUTO.on = (a == "true") end
-    if b and #b > 0 then AUTO.targets = b end
-    if c then AUTO.pulls = tonumber(c) or 0 end
+    local lines = {}
+    for line in string.gmatch(t, "[^\n]+") do lines[#lines + 1] = line end
+    if lines[1] ~= nil then AUTO.on = (lines[1] == "true") end
+    if lines[2] and #lines[2] > 0 then AUTO.targets = lines[2] end
+    if lines[3] then AUTO.pulls = tonumber(lines[3]) or 0 end
+    AUTO.pairs = {}
+    for i = 4, #lines do
+        local a, b, c, d = string.match(lines[i], "^(.-)" .. SEP .. "(.-)" .. SEP .. "(.-)" .. SEP .. "(.*)$")
+        if a then
+            AUTO.pairs[#AUTO.pairs + 1] = { id = a, trait = b, name = c, traitText = d }
+        end
+    end
 end
 
 local function ensureConsts()
@@ -287,6 +300,27 @@ local function fmtUnit(name, rarity, traits, shiny)
         (#ts > 0 and (" " .. table.concat(ts, ", ")) or "")
 end
 
+local function traitLabel(key)
+    ensureConsts()
+    if key == "" or key == nil then return "любой трейт" end
+    local ti = traitsConst and traitsConst.METADATA and traitsConst.METADATA[key]
+    return ti and tostring(ti.text or key) or tostring(key)
+end
+
+local function unitMatchesPairs(u, pairs)
+    local name, rarity, traits = unitInfo(u)
+    local id = tostring(u.id)
+    for _, p in ipairs(pairs) do
+        if tostring(p.id) == id then
+            if p.trait == "" then return true, name, rarity, traits end
+            for _, t in ipairs(traits) do
+                if t.key == p.trait then return true, name, rarity, traits end
+            end
+        end
+    end
+    return false, name, rarity, traits
+end
+
 local function inventoryMap()
     local d = profile()
     local out = {}
@@ -337,8 +371,9 @@ local function stopAuto(reason)
 end
 
 local function autoLoop()
-    local toks = parseTargets(AUTO.targets)
-    if #toks == 0 then stopAuto("пустой список целей") return end
+    local pairsMode = #AUTO.pairs > 0
+    local toks = pairsMode and {} or parseTargets(AUTO.targets)
+    if not pairsMode and #toks == 0 then stopAuto("пустой список целей") return end
     if tickets() <= 0 and gems() < pullCost() then
         stopAuto("нет валюты на ролл") return
     end
@@ -362,7 +397,8 @@ local function autoLoop()
         saveAuto()
         local hit, desc = false, ""
         for _, u in ipairs(fresh) do
-            local m, name, rarity, traits = unitMatches(u, toks)
+            local m, name, rarity, traits = pairsMode
+                and unitMatchesPairs(u, AUTO.pairs) or unitMatches(u, toks)
             desc = desc .. (desc ~= "" and "; " or "") ..
                 fmtUnit(name, rarity, traits, u.shiny or u.Shiny)
             if m then hit = true end
@@ -493,7 +529,10 @@ end)
 local autoBtn = button("AUTO ROLL: OFF", 178, Color3.fromRGB(170, 150, 250), function()
     if autoActive then stopAuto("выключено вручную") return end
     local tok = parseTargets(AUTO.targets)
-    if #tok == 0 then log("впиши цели через запятую") return end
+    if #AUTO.pairs == 0 and #tok == 0 then
+        log("выбери цель: кнопка ЦЕЛИ (персонаж + трейт)")
+        return
+    end
     AUTO.pulls = 0
     startAuto()
 end)
@@ -518,9 +557,13 @@ tbox.FocusLost:Connect(function()
 end)
 ui.targets = tbox
 
+button("ЦЕЛИ: персонаж + трейт  (выбор из инвентаря)", 250, Color3.fromRGB(90, 160, 230), function()
+    if ui.toggleTargets then ui.toggleTargets() end
+end)
+
 local logLabel = Instance.new("TextLabel")
-logLabel.Size = UDim2.new(1, -24, 0, 92)
-logLabel.Position = UDim2.fromOffset(12, 252)
+logLabel.Size = UDim2.new(1, -24, 0, 100)
+logLabel.Position = UDim2.fromOffset(12, 292)
 logLabel.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
 logLabel.BorderSizePixel = 0
 logLabel.Text = ""
@@ -533,7 +576,7 @@ logLabel.TextWrapped = true
 logLabel.Parent = win
 ui.log = logLabel
 
-win.Size = UDim2.fromOffset(300, 356)
+win.Size = UDim2.fromOffset(300, 404)
 
 getgenv().MDRollback = {
     freeze   = freeze,
@@ -567,3 +610,322 @@ task.spawn(function()
         startAuto()
     end
 end)
+
+-- ============ TARGETS WINDOW ============
+local RARITY_ORDER = {
+    Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5,
+    Mythical = 6, Mythic = 6, Exclusive = 7, Secret = 8, Universal = 9,
+}
+local onlyOwnedUnits = false
+
+local function invCounts()
+    local counts, shinies = {}, {}
+    local d = profile()
+    local inv = d and d.tower and d.tower.inventory
+    if type(inv) == "table" then
+        for _, u in pairs(inv) do
+            local id = tostring(u.id)
+            counts[id] = (counts[id] or 0) + 1
+            if u.shiny or u.Shiny then shinies[id] = (shinies[id] or 0) + 1 end
+        end
+    end
+    return counts, shinies
+end
+
+local function unitList()
+    ensureConsts()
+    local counts, shinies = invCounts()
+    local list, seen = {}, {}
+    local function add(id, info)
+        id = tostring(id)
+        if seen[id] then return end
+        seen[id] = true
+        local cnt = counts[id] or 0
+        if onlyOwnedUnits and cnt <= 0 then return end
+        list[#list + 1] = {
+            id = id,
+            name = info and tostring(info.DisplayName or info.Name or id) or ("Unit " .. id),
+            rarity = info and tostring(info.Rarity or info.rarity or "Rare") or "Rare",
+            count = cnt,
+            shiny = shinies[id] or 0,
+        }
+    end
+    if unitByNum then
+        for _, info in pairs(unitByNum) do
+            if type(info) == "table" and info.Id ~= nil then
+                add(info.Id, info)
+            end
+        end
+    end
+    for id in pairs(counts) do
+        if not seen[id] then add(id, unitByNum and unitByNum[id]) end
+    end
+    table.sort(list, function(a, b)
+        local ra = RARITY_ORDER[a.rarity] or 50
+        local rb = RARITY_ORDER[b.rarity] or 50
+        if ra ~= rb then return ra > rb end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.name < b.name
+    end)
+    return list
+end
+
+local function traitList()
+    ensureConsts()
+    local list = {}
+    if traitsConst and type(traitsConst.METADATA) == "table" then
+        for key, info in pairs(traitsConst.METADATA) do
+            if type(info) == "table" then
+                list[#list + 1] = {
+                    key = tostring(key),
+                    text = tostring(info.text or key),
+                    rarity = tostring(info.rarity or ""),
+                    weight = tonumber(info.weight) or 999,
+                }
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        local ra = RARITY_ORDER[a.rarity] or 50
+        local rb = RARITY_ORDER[b.rarity] or 50
+        if ra ~= rb then return ra > rb end
+        if a.weight ~= b.weight then return a.weight < b.weight end
+        return a.text < b.text
+    end)
+    return list
+end
+
+local function mkScroll(par, x, y, w, h)
+    local sf = Instance.new("ScrollingFrame")
+    sf.Size = UDim2.fromOffset(w, h)
+    sf.Position = UDim2.fromOffset(x, y)
+    sf.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+    sf.BorderSizePixel = 0
+    sf.ScrollBarThickness = 4
+    sf.ScrollBarImageColor3 = Color3.fromRGB(90, 95, 120)
+    sf.CanvasSize = UDim2.new()
+    sf.Parent = par
+    return sf
+end
+
+local function rowButton(sf, order, text, height, fn)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -10, 0, height)
+    b.Position = UDim2.new(0, 5, 0, 4 + (order - 1) * (height + 2))
+    b.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(220, 225, 235)
+    b.Font = Enum.Font.Code
+    b.TextSize = 12
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.TextTruncate = Enum.TextTruncate.AtEnd
+    b.Parent = sf
+    b.MouseButton1Click:Connect(fn)
+    return b
+end
+
+local tw = Instance.new("Frame")
+tw.Name = "MD_Targets"
+tw.Size = UDim2.fromOffset(420, 470)
+tw.Position = UDim2.new(0.5, 160, 0.5, -235)
+tw.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
+tw.BorderSizePixel = 0
+tw.Active = true
+tw.Draggable = true
+tw.Visible = false
+tw.Parent = gui
+
+local twTitle = Instance.new("TextLabel")
+twTitle.Size = UDim2.new(1, -20, 0, 24)
+twTitle.Position = UDim2.fromOffset(10, 4)
+twTitle.BackgroundTransparency = 1
+twTitle.Text = "ЦЕЛИ АВТО-РОЛЛА - выбери из инвентаря"
+twTitle.TextColor3 = Color3.fromRGB(235, 235, 240)
+twTitle.Font = Enum.Font.GothamBold
+twTitle.TextSize = 14
+twTitle.TextXAlignment = Enum.TextXAlignment.Left
+twTitle.Parent = tw
+
+local selLabel = Instance.new("TextLabel")
+selLabel.Size = UDim2.new(1, -20, 0, 36)
+selLabel.Position = UDim2.fromOffset(10, 28)
+selLabel.BackgroundTransparency = 1
+selLabel.Text = "Персонаж: -\nТрейт: -"
+selLabel.TextColor3 = Color3.fromRGB(160, 200, 240)
+selLabel.Font = Enum.Font.Code
+selLabel.TextSize = 12
+selLabel.TextXAlignment = Enum.TextXAlignment.Left
+selLabel.TextYAlignment = Enum.TextYAlignment.Top
+selLabel.Parent = tw
+
+local function colLabel(text, x)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.fromOffset(194, 16)
+    l.Position = UDim2.fromOffset(x, 66)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(150, 155, 170)
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = tw
+    return l
+end
+colLabel("ПЕРСОНАЖИ (из инвентаря = xN)", 10)
+colLabel("ТРЕЙТЫ", 216)
+
+local modeBtn = Instance.new("TextButton")
+modeBtn.Size = UDim2.fromOffset(170, 18)
+modeBtn.Position = UDim2.fromOffset(240, 5)
+modeBtn.BackgroundColor3 = Color3.fromRGB(40, 44, 56)
+modeBtn.BorderSizePixel = 0
+modeBtn.Text = "СПИСОК: ВСЕ ЮНИТЫ"
+modeBtn.TextColor3 = Color3.fromRGB(220, 225, 235)
+modeBtn.Font = Enum.Font.Code
+modeBtn.TextSize = 11
+modeBtn.Parent = tw
+
+local unitsSf = mkScroll(tw, 10, 84, 196, 270)
+local traitsSf = mkScroll(tw, 216, 84, 194, 270)
+local pairsSf = mkScroll(tw, 10, 404, 400, 60)
+ui.targetsWin = tw
+ui.unitsSf = unitsSf
+ui.traitsSf = traitsSf
+
+local selUnit, selTrait = nil, nil
+local HL = Color3.fromRGB(66, 110, 170)
+local BASE = Color3.fromRGB(28, 30, 38)
+local refreshUnitsList, refreshTraitsList, refreshPairsList
+
+local function updateSelLabel()
+    selLabel.Text = "Персонаж: " .. (selUnit and (selUnit.name .. " [" .. selUnit.rarity .. "]") or "-") ..
+        "\nТрейт: " .. (selTrait and selTrait.text or "-")
+end
+
+local function addSelectedPair()
+    if not selUnit then log("выбери персонажа слева") return end
+    if not selTrait then log("выбери трейт справа") return end
+    for _, p in ipairs(AUTO.pairs) do
+        if tostring(p.id) == selUnit.id and p.trait == selTrait.key then
+            log("такая цель уже в списке")
+            return
+        end
+    end
+    AUTO.pairs[#AUTO.pairs + 1] = {
+        id = selUnit.id,
+        trait = selTrait.key,
+        name = selUnit.name,
+        traitText = selTrait.text,
+    }
+    saveAuto()
+    refreshPairsList()
+    log("цель добавлена: " .. selUnit.name .. " -> " .. selTrait.text)
+end
+
+local pairsLabel = Instance.new("TextLabel")
+pairsLabel.Size = UDim2.new(1, -20, 0, 16)
+pairsLabel.Position = UDim2.fromOffset(10, 386)
+pairsLabel.BackgroundTransparency = 1
+pairsLabel.Text = "ВЫБРАННЫЕ ЦЕЛИ (клик = удалить)"
+pairsLabel.TextColor3 = Color3.fromRGB(150, 155, 170)
+pairsLabel.Font = Enum.Font.GothamBold
+pairsLabel.TextSize = 11
+pairsLabel.TextXAlignment = Enum.TextXAlignment.Left
+pairsLabel.Parent = tw
+
+local addBtn = Instance.new("TextButton")
+addBtn.Size = UDim2.new(1, -20, 0, 30)
+addBtn.Position = UDim2.fromOffset(10, 354)
+addBtn.BackgroundColor3 = Color3.fromRGB(90, 160, 230)
+addBtn.BorderSizePixel = 0
+addBtn.Text = "ДОБАВИТЬ ЦЕЛЬ"
+addBtn.TextColor3 = Color3.fromRGB(15, 15, 18)
+addBtn.Font = Enum.Font.GothamBold
+addBtn.TextSize = 13
+addBtn.Parent = tw
+addBtn.MouseButton1Click:Connect(addSelectedPair)
+
+local function clearRows(sf)
+    for _, c in ipairs(sf:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+end
+
+refreshPairsList = function()
+    clearRows(pairsSf)
+    local h = 26
+    for i, p in ipairs(AUTO.pairs) do
+        local b = rowButton(pairsSf, i, "X  " .. p.name .. "  ->  " .. traitLabel(p.trait), h, function()
+            table.remove(AUTO.pairs, i)
+            saveAuto()
+            refreshPairsList()
+            log("цель удалена")
+        end)
+        b.TextColor3 = Color3.fromRGB(235, 190, 190)
+    end
+    pairsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + #AUTO.pairs * (h + 2))
+end
+
+refreshUnitsList = function()
+    clearRows(unitsSf)
+    local list = unitList()
+    local h = 28
+    for i, e in ipairs(list) do
+        local b = rowButton(unitsSf, i, e.name .. "  x" .. e.count .. "  " .. e.rarity, h, function()
+            selUnit = e
+            updateSelLabel()
+            refreshUnitsList()
+        end)
+        if selUnit and selUnit.id == e.id then b.BackgroundColor3 = HL end
+    end
+    if #list == 0 then
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(1, -10, 0, 28)
+        l.Position = UDim2.fromOffset(5, 4)
+        l.BackgroundTransparency = 1
+        l.Text = profile() and "инвентарь пуст" or "профиль не загружен"
+        l.TextColor3 = Color3.fromRGB(130, 135, 150)
+        l.Font = Enum.Font.Code
+        l.TextSize = 12
+        l.Parent = unitsSf
+    end
+    unitsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + math.max(#list, 1) * (h + 2))
+end
+
+modeBtn.MouseButton1Click:Connect(function()
+    onlyOwnedUnits = not onlyOwnedUnits
+    modeBtn.Text = onlyOwnedUnits and "СПИСОК: ТОЛЬКО ИНВЕНТАРЬ" or "СПИСОК: ВСЕ ЮНИТЫ"
+    refreshUnitsList()
+end)
+
+refreshTraitsList = function()
+    clearRows(traitsSf)
+    local h = 28
+    local all = { { key = "", text = "любой трейт" } }
+    for _, t in ipairs(traitList()) do all[#all + 1] = t end
+    for i, t in ipairs(all) do
+        local disp = t.key == "" and "ЛЮБОЙ ТРЕЙТ (без трейта)"
+            or (t.text .. (t.rarity ~= "" and ("  " .. t.rarity) or ""))
+        local b = rowButton(traitsSf, i, disp, h, function()
+            selTrait = { key = t.key, text = t.text }
+            updateSelLabel()
+            refreshTraitsList()
+        end)
+        if selTrait and selTrait.key == t.key then b.BackgroundColor3 = HL end
+    end
+    traitsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + #all * (h + 2))
+end
+
+ui.toggleTargets = function()
+    tw.Visible = not tw.Visible
+    if tw.Visible then
+        refreshUnitsList()
+        refreshTraitsList()
+        refreshPairsList()
+        updateSelLabel()
+    end
+end
+
+refreshPairsList()
+
