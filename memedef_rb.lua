@@ -161,10 +161,15 @@ end
 -- ============ AUTO ============
 local AUTO = {
     on      = false,
+    mode    = "summon", -- "summon" | "trait" (что продолжать после реджойна)
     targets = "Mythic, Legendary, Shiny",  -- legacy text mode (если pairs пустой)
     pulls   = 0,
     max     = 300,
     pairs   = {},   -- {id=<unitId>, trait=<traitKey|"">, name=<имя>, traitText=<текст>}
+    traitPairs = {}, -- {uid=<uuid>, trait=<traitKey>, name=<имя>, traitText=<текст>}
+    traitRolls = 0,
+    traitMax   = 300,
+    selUid = "",
 }
 local STATE_FILE = "mdrb_auto.txt"
 local unitsConst, traitsConst, unitByNum, bannersConst, itemType
@@ -173,8 +178,13 @@ local SEP = "\30"
 local function saveAuto()
     local out = { tostring(AUTO.on), AUTO.targets, tostring(AUTO.pulls) }
     for _, p in ipairs(AUTO.pairs) do
-        out[#out + 1] = table.concat({ tostring(p.id), tostring(p.trait), tostring(p.name), tostring(p.traitText) }, SEP)
+        out[#out + 1] = "U" .. SEP .. table.concat({ tostring(p.id), tostring(p.trait), tostring(p.name), tostring(p.traitText) }, SEP)
     end
+    for _, p in ipairs(AUTO.traitPairs) do
+        out[#out + 1] = "T" .. SEP .. table.concat({ tostring(p.uid), tostring(p.trait), tostring(p.name), tostring(p.traitText) }, SEP)
+    end
+    out[#out + 1] = "S" .. SEP .. tostring(AUTO.selUid or "")
+    out[#out + 1] = "M" .. SEP .. tostring(AUTO.mode or "summon")
     pcall(writefile, STATE_FILE, table.concat(out, "\n"))
 end
 
@@ -188,10 +198,21 @@ local function loadAuto()
     if lines[2] and #lines[2] > 0 then AUTO.targets = lines[2] end
     if lines[3] then AUTO.pulls = tonumber(lines[3]) or 0 end
     AUTO.pairs = {}
+    AUTO.traitPairs = {}
+    AUTO.selUid = ""
     for i = 4, #lines do
-        local a, b, c, d = string.match(lines[i], "^(.-)" .. SEP .. "(.-)" .. SEP .. "(.-)" .. SEP .. "(.*)$")
-        if a then
-            AUTO.pairs[#AUTO.pairs + 1] = { id = a, trait = b, name = c, traitText = d }
+        local kind, rest = string.match(lines[i], "^(.)" .. SEP .. "(.*)$")
+        if kind == "S" then
+            AUTO.selUid = rest or ""
+        elseif kind == "M" then
+            AUTO.mode = (rest == "trait") and "trait" or "summon"
+        elseif rest then
+            local a, b, c, d = string.match(rest, "^(.-)" .. SEP .. "(.-)" .. SEP .. "(.-)" .. SEP .. "(.*)$")
+            if a then
+                local ent = { trait = b, name = c, traitText = d }
+                if kind == "U" then ent.id = a; AUTO.pairs[#AUTO.pairs + 1] = ent
+                elseif kind == "T" then ent.uid = a; AUTO.traitPairs[#AUTO.traitPairs + 1] = ent end
+            end
         end
     end
 end
@@ -234,6 +255,45 @@ local function pullCost()
     local id = bannerId()
     local cfg = bc and bc.banners and bc.banners[id]
     return (cfg and tonumber(cfg.cost)) or (bc and tonumber(bc.SUMMON_COST)) or 50
+end
+
+local function traitShards()
+    ensureConsts()
+    local keys = {
+        (itemType and itemType.TRAIT_SHARDS), (itemType and itemType.TRAIT_SHARD),
+        "trait_shards", "trait_shard", "traitShards", "TRAIT_SHARDS",
+    }
+    local best = 0
+    for _, k in ipairs(keys) do
+        if k ~= nil then
+            local n = countOf(k)
+            if type(n) == "number" and n > best then best = n end
+        end
+    end
+    return best
+end
+
+local function rerollTraitOnce(uid)
+    local net = reqAt("Shared", "Shared", "Network")
+    local lobby = net and net.lobby
+    local fn = lobby and lobby.tower_rerollTrait
+    if not fn or type(fn.Call) ~= "function" then return false, "нет tower_rerollTrait" end
+    local okCall, res = pcall(function()
+        local prom = fn:Call(uid, false)
+        if type(prom) == "table" and type(prom.Await) == "function" then
+            return prom:Await()
+        end
+        return prom
+    end)
+    if not okCall then return false, tostring(res) end
+    local rolled = type(res) == "table" and res[1] or (type(res) == "string" and res or nil)
+    if not rolled then
+        local d = profile()
+        local u = d and d.tower and d.tower.inventory and d.tower.inventory[uid]
+        rolled = u and type(u.traits) == "table" and u.traits[1] or nil
+    end
+    if not rolled then return false, "сервер не отдал трейт" end
+    return true, tostring(rolled)
 end
 
 local function invUUIDs()
@@ -372,6 +432,12 @@ local function stopAuto(reason)
 end
 
 local function autoLoop()
+    for _ = 1, 120 do
+        local p = profile()
+        if p and type(p.inventory) == "table" then break end
+        if not autoActive then return end
+        task.wait(0.5)
+    end
     local pairsMode = #AUTO.pairs > 0
     local toks = pairsMode and {} or parseTargets(AUTO.targets)
     log("AUTO start: pairs=" .. #AUTO.pairs .. " tokens=" .. #toks .. " gems=" .. tostring(gems()) .. " tickets=" .. tostring(tickets()) .. " banner=" .. tostring(bannerId()) .. " cost=" .. tostring(pullCost()))
@@ -424,6 +490,7 @@ local function startAuto()
     if not inLobby() then log("AUTO: только в лобби") return end
     autoActive = true
     AUTO.on = true
+    AUTO.mode = "summon"
     saveAuto()
     if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: ON" end
     task.spawn(function()
@@ -435,6 +502,99 @@ local function startAuto()
         end
         if res == "rejoin" and autoActive then
             log("AUTO: реджойн, продолжаю")
+            rollback()
+        end
+    end)
+end
+
+local traitAutoActive = false
+
+local function stopTraitAuto(reason)
+    traitAutoActive = false
+    AUTO.on = false
+    if AUTO.mode == "trait" then AUTO.traitRolls = 0 end
+    saveAuto()
+    log("TRAIT STOP: " .. tostring(reason))
+    if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: OFF" end
+end
+
+local function traitTargetsFor(uid)
+    local key = tostring(uid)
+    local anyUid, out = {}, {}
+    for _, p in ipairs(AUTO.traitPairs) do
+        if p.uid == "" then
+            anyUid[#anyUid + 1] = p.trait
+        elseif tostring(p.uid) == key then
+            out[#out + 1] = p.trait
+        end
+    end
+    if #out == 0 then out = anyUid end
+    return out
+end
+
+local function traitAutoLoop()
+    local uid = tostring(AUTO.selUid or "")
+    if uid == "" then stopTraitAuto("юнит не выбран") return end
+    local d
+    for _ = 1, 120 do
+        d = profile()
+        if d and d.tower and d.tower.inventory then break end
+        if not traitAutoActive then return end
+        task.wait(0.5)
+    end
+    local u = d and d.tower and d.tower.inventory and d.tower.inventory[uid]
+    if not u then stopTraitAuto("выбранный юнит не найден в инвентаре") return end
+    local targets = traitTargetsFor(uid)
+    if #targets == 0 then stopTraitAuto("добавь трейты-цели") return end
+    if traitShards() < 1 then stopTraitAuto("нет Trait Shards") return end
+    if not freeze() then stopTraitAuto("freeze не встал") return end
+    setState("frozen", "TRAIT: кручу...", Color3.fromRGB(250, 205, 90))
+    log("TRAIT: заморожено, кручу " .. table.concat(targets, ","))
+    local rolls = 0
+    while traitAutoActive do
+        if AUTO.traitRolls >= AUTO.traitMax then
+            stopTraitAuto("лимит " .. AUTO.traitMax .. " роллов - жми SAVE или ROLLBACK")
+            return
+        end
+        if traitShards() < 1 then
+            log("шарды в памяти кончились - ROLLBACK")
+            return "rejoin"
+        end
+        local ok, rolled = rerollTraitOnce(uid)
+        if not ok then stopTraitAuto(tostring(rolled)) return end
+        rolls = rolls + 1
+        AUTO.traitRolls = AUTO.traitRolls + 1
+        saveAuto()
+        local hit = false
+        for _, tk in ipairs(targets) do if tk == rolled then hit = true break end end
+        log("roll " .. rolls .. ": " .. rolled .. (hit and "  <-- ЦЕЛЬ" or ""))
+        if hit then
+            stopTraitAuto("успех")
+            setState("frozen", "ЦЕЛЬ ЕСТЬ - жми SAVE", Color3.fromRGB(120, 220, 140))
+            return "keep"
+        end
+    end
+end
+
+local function startTraitAuto()
+    if traitAutoActive then return end
+    if not inLobby() then log("TRAIT: только в лобби") return end
+    traitAutoActive = true
+    AUTO.on = true
+    AUTO.mode = "trait"
+    AUTO.traitRolls = 0
+    saveAuto()
+    log("TRAIT start: uid=" .. tostring(AUTO.selUid):sub(1, 8) .. " shards=" .. tostring(traitShards()) .. " targets=" .. tostring(#traitTargetsFor(AUTO.selUid)))
+    if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: ON" end
+    task.spawn(function()
+        local ok, res = xpcall(traitAutoLoop, function(e) return tostring(e) .. " | " .. tostring(debug.traceback("", 2)):gsub("\n", " | "):sub(1, 220) end)
+        if not ok then
+            log("TRAIT ERR: " .. tostring(res))
+            stopTraitAuto("ошибка")
+            return
+        end
+        if res == "rejoin" and traitAutoActive then
+            log("TRAIT: реджойн, продолжаю")
             rollback()
         end
     end)
@@ -573,9 +733,20 @@ button("ЦЕЛИ: персонаж + трейт  (выбор из инвента
     if ui.toggleTargets then ui.toggleTargets() end
 end)
 
+local traitBtn = button("TRAIT WISHES: OFF", 290, Color3.fromRGB(230, 120, 190), function()
+    if traitAutoActive then stopTraitAuto("выключено вручную") return end
+    if ui.toggleTraitWin and not ui.traitWinVisible() then ui.toggleTraitWin(true) end
+    if tostring(AUTO.selUid or "") == "" then
+        log("выбери юнита в окне TRAIT WISHES и жми ещё раз")
+        return
+    end
+    startTraitAuto()
+end)
+ui.traitBtn = traitBtn
+
 local logLabel = Instance.new("TextLabel")
-logLabel.Size = UDim2.new(1, -24, 0, 100)
-logLabel.Position = UDim2.fromOffset(12, 292)
+logLabel.Size = UDim2.new(1, -24, 0, 96)
+logLabel.Position = UDim2.fromOffset(12, 332)
 logLabel.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
 logLabel.BorderSizePixel = 0
 logLabel.Text = ""
@@ -588,7 +759,7 @@ logLabel.TextWrapped = true
 logLabel.Parent = win
 ui.log = logLabel
 
-win.Size = UDim2.fromOffset(300, 404)
+win.Size = UDim2.fromOffset(300, 444)
 
 getgenv().MDRollback = {
     freeze   = freeze,
@@ -599,6 +770,8 @@ getgenv().MDRollback = {
     auto     = AUTO,
     startAuto = startAuto,
     stopAuto  = stopAuto,
+    startTraitAuto = startTraitAuto,
+    stopTraitAuto  = stopTraitAuto,
 }
 
 loadAuto()
@@ -618,8 +791,13 @@ task.spawn(function()
         if isFrozen() then
             task.wait(4.0)
         end
-        log("AUTO: продолжаю после реджойна")
-        startAuto()
+        if AUTO.mode == "trait" then
+            log("TRAIT: продолжаю после реджойна")
+            startTraitAuto()
+        else
+            log("AUTO: продолжаю после реджойна")
+            startAuto()
+        end
     end
 end)
 
@@ -940,4 +1118,218 @@ ui.toggleTargets = function()
 end
 
 refreshPairsList()
+
+-- ============ TRAIT WISHES WINDOW ============
+local tww = Instance.new("Frame")
+tww.Name = "MD_TraitWishes"
+tww.Size = UDim2.fromOffset(420, 480)
+tww.Position = UDim2.new(0.5, 160, 0.5, -240)
+tww.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
+tww.BorderSizePixel = 0
+tww.Active = true
+tww.Draggable = true
+tww.Visible = false
+tww.Parent = gui
+
+local twTitle = Instance.new("TextLabel")
+twTitle.Size = UDim2.new(1, -20, 0, 24)
+twTitle.Position = UDim2.fromOffset(10, 4)
+twTitle.BackgroundTransparency = 1
+twTitle.Text = "TRAIT WISHES - авто-реролл трейта юнита"
+twTitle.TextColor3 = Color3.fromRGB(235, 235, 240)
+twTitle.Font = Enum.Font.GothamBold
+twTitle.TextSize = 14
+twTitle.TextXAlignment = Enum.TextXAlignment.Left
+twTitle.Parent = tww
+
+local twSel = Instance.new("TextLabel")
+twSel.Size = UDim2.new(1, -20, 0, 30)
+twSel.Position = UDim2.fromOffset(10, 28)
+twSel.BackgroundTransparency = 1
+twSel.Text = "Юнит: -\nТрейт-цель: -"
+twSel.TextColor3 = Color3.fromRGB(240, 170, 215)
+twSel.Font = Enum.Font.Code
+twSel.TextSize = 12
+twSel.TextXAlignment = Enum.TextXAlignment.Left
+twSel.TextYAlignment = Enum.TextYAlignment.Top
+twSel.Parent = tww
+
+local function tCol(text, x, w)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.fromOffset(w or 194, 16)
+    l.Position = UDim2.fromOffset(x, 63)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = Color3.fromRGB(150, 155, 170)
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = tww
+    return l
+end
+tCol("МОИ ЮНИТЫ (имя + трейт)", 10, 200)
+tCol("ТРЕЙТ-ЦЕЛЬ", 216, 194)
+
+local tUnitsSf = mkScroll(tww, 10, 80, 200, 196)
+local tTraitsSf = mkScroll(tww, 216, 80, 194, 196)
+
+local tAddBtn = Instance.new("TextButton")
+tAddBtn.Size = UDim2.new(1, -20, 0, 30)
+tAddBtn.Position = UDim2.fromOffset(10, 282)
+tAddBtn.BackgroundColor3 = Color3.fromRGB(230, 120, 190)
+tAddBtn.BorderSizePixel = 0
+tAddBtn.Text = "ДОБАВИТЬ ТРЕЙТ-ЦЕЛЬ"
+tAddBtn.TextColor3 = Color3.fromRGB(15, 15, 18)
+tAddBtn.Font = Enum.Font.GothamBold
+tAddBtn.TextSize = 13
+tAddBtn.Parent = tww
+
+local tPairsLabel = Instance.new("TextLabel")
+tPairsLabel.Size = UDim2.new(1, -20, 0, 16)
+tPairsLabel.Position = UDim2.fromOffset(10, 318)
+tPairsLabel.BackgroundTransparency = 1
+tPairsLabel.Text = "ЦЕЛИ: юнит -> трейт (клик = удалить)"
+tPairsLabel.TextColor3 = Color3.fromRGB(150, 155, 170)
+tPairsLabel.Font = Enum.Font.GothamBold
+tPairsLabel.TextSize = 11
+tPairsLabel.TextXAlignment = Enum.TextXAlignment.Left
+tPairsLabel.Parent = tww
+
+local tPairsSf = mkScroll(tww, 10, 338, 400, 134)
+
+local selTU, selTT = nil, nil
+local tRefreshUnits, tRefreshTraits, tRefreshPairs
+
+local function tUpdateSel()
+    twSel.Text = "Юнит: " .. (selTU and (selTU.name .. " [" .. selTU.rarity .. "] #" .. tostring(selTU.uid):sub(1, 6)) or "-") ..
+        "\nТрейт-цель: " .. (selTT and (selTT.text .. (selTT.rarity ~= "" and (" (" .. selTT.rarity .. ")") or "")) or "-")
+end
+
+local function ownedUnits()
+    local out = {}
+    local d = profile()
+    local inv = d and d.tower and d.tower.inventory
+    if type(inv) == "table" then
+        for uid, u in pairs(inv) do
+            if type(u) == "table" then
+                local name, rarity, traits = unitInfo(u)
+                out[#out + 1] = {
+                    uid = tostring(uid),
+                    name = name,
+                    rarity = rarity,
+                    traitKey = traits[1] and traits[1].key or "",
+                    trait = traits[1] and traits[1].text or "—",
+                    shine = (u.shiny or u.Shiny) and " SHINY" or "",
+                }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local ra = RARITY_ORDER[a.rarity] or 50
+        local rb = RARITY_ORDER[b.rarity] or 50
+        if ra ~= rb then return ra > rb end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.uid < b.uid
+    end)
+    return out
+end
+
+tRefreshUnits = function()
+    clearRows(tUnitsSf)
+    local list = ownedUnits()
+    local h = 30
+    for i, e in ipairs(list) do
+        local disp = e.name .. e.shine .. " · " .. e.trait .. " #" .. e.uid:sub(1, 4)
+        local b = rowButton(tUnitsSf, i, disp, h, function()
+            selTU = e
+            AUTO.selUid = e.uid
+            saveAuto()
+            tUpdateSel()
+            tRefreshUnits()
+        end)
+        if selTU and selTU.uid == e.uid then b.BackgroundColor3 = HL end
+    end
+    if #list == 0 then
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(1, -10, 0, 30)
+        l.Position = UDim2.fromOffset(5, 4)
+        l.BackgroundTransparency = 1
+        l.Text = profile() and "инвентарь пуст" or "профиль ещё не загружен"
+        l.TextColor3 = Color3.fromRGB(130, 135, 150)
+        l.Font = Enum.Font.Code
+        l.TextSize = 12
+        l.Parent = tUnitsSf
+    end
+    tUnitsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + math.max(#list, 1) * (h + 2))
+end
+
+tRefreshTraits = function()
+    clearRows(tTraitsSf)
+    local list = traitList()
+    local h = 28
+    for i, t in ipairs(list) do
+        local disp = t.text .. (t.rarity ~= "" and ("  " .. t.rarity) or "")
+        local b = rowButton(tTraitsSf, i, disp, h, function()
+            selTT = { key = t.key, text = t.text, rarity = t.rarity }
+            tUpdateSel()
+            tRefreshTraits()
+        end)
+        if selTT and selTT.key == t.key then b.BackgroundColor3 = HL end
+    end
+    tTraitsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + #list * (h + 2))
+end
+
+tRefreshPairs = function()
+    clearRows(tPairsSf)
+    local h = 26
+    for i, p in ipairs(AUTO.traitPairs) do
+        local short = p.uid ~= "" and (" #" .. tostring(p.uid):sub(1, 6)) or "  (любой юнит)"
+        local b = rowButton(tPairsSf, i, "X  " .. p.name .. short .. "  ->  " .. traitLabel(p.trait), h, function()
+            table.remove(AUTO.traitPairs, i)
+            saveAuto()
+            tRefreshPairs()
+            log("трейт-цель удалена")
+        end)
+        b.TextColor3 = Color3.fromRGB(240, 190, 225)
+    end
+    tPairsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + math.max(#AUTO.traitPairs, 0) * (h + 2))
+end
+
+tAddBtn.MouseButton1Click:Connect(function()
+    if not selTU then log("выбери юнита слева") return end
+    if not selTT then log("выбери трейт справа") return end
+    for _, p in ipairs(AUTO.traitPairs) do
+        if tostring(p.uid) == selTU.uid and p.trait == selTT.key then
+            log("такая трейт-цель уже есть")
+            return
+        end
+    end
+    AUTO.traitPairs[#AUTO.traitPairs + 1] = {
+        uid = selTU.uid,
+        trait = selTT.key,
+        name = selTU.name,
+        traitText = selTT.text,
+    }
+    AUTO.selUid = selTU.uid
+    saveAuto()
+    tRefreshPairs()
+    log("трейт-цель: " .. selTU.name .. " #" .. selTU.uid:sub(1, 6) .. " -> " .. selTT.text)
+end)
+
+ui.traitWinVisible = function() return tww.Visible end
+ui.toggleTraitWin = function(show)
+    if show == nil then show = not tww.Visible end
+    tww.Visible = show
+    if show then
+        if not selTU and tostring(AUTO.selUid or "") ~= "" then
+            for _, e in ipairs(ownedUnits()) do
+                if e.uid == tostring(AUTO.selUid) then selTU = e break end
+            end
+        end
+        tUpdateSel()
+        tRefreshUnits()
+        tRefreshTraits()
+        tRefreshPairs()
+    end
+end
 
