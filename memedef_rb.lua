@@ -373,12 +373,14 @@ end
 local function autoLoop()
     local pairsMode = #AUTO.pairs > 0
     local toks = pairsMode and {} or parseTargets(AUTO.targets)
+    log("AUTO start: pairs=" .. #AUTO.pairs .. " tokens=" .. #toks .. " gems=" .. tostring(gems()) .. " tickets=" .. tostring(tickets()))
     if not pairsMode and #toks == 0 then stopAuto("пустой список целей") return end
     if tickets() <= 0 and gems() < pullCost() then
         stopAuto("нет валюты на ролл") return
     end
     if not freeze() then stopAuto("freeze не встал") return end
     setState("frozen", "AUTO: кручу...", Color3.fromRGB(250, 205, 90))
+    log("AUTO: заморожено, начинаю пулы")
     local pulls = 0
     while autoActive do
         if AUTO.pulls >= AUTO.max then
@@ -420,7 +422,12 @@ local function startAuto()
     saveAuto()
     if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: ON" end
     task.spawn(function()
-        local res = autoLoop()
+        local ok, res = xpcall(autoLoop, function(e) return tostring(e) .. " | " .. tostring(debug.traceback("", 2)):gsub("\n", " | "):sub(1, 220) end)
+        if not ok then
+            log("AUTO ERR: " .. tostring(res))
+            stopAuto("ошибка")
+            return
+        end
         if res == "rejoin" and autoActive then
             log("AUTO: реджойн, продолжаю")
             rollback()
