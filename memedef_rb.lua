@@ -107,6 +107,7 @@ local function armReexec()
     local ok, s = pcall(readfile, SRC_FILE)
     if not ok or type(s) ~= "string" or #s < 500 then return false end
     local q = (type(queue_on_teleport) == "function" and queue_on_teleport)
+        or (type(queueonteleport) == "function" and queueonteleport)
         or (type(syn) == "table" and syn.queue_on_teleport)
         or (type(fluxus) == "table" and fluxus.queue_on_teleport)
     if type(q) ~= "function" then return false end
@@ -155,6 +156,240 @@ local function rollback()
     local q = armReexec()
     log(q and "rejoin: меню вернётся само" or "rejoin: запусти скрипт снова")
     pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
+end
+
+-- ============ AUTO ============
+local AUTO = {
+    on      = false,
+    targets = "Mythic, Legendary, Shiny",
+    pulls   = 0,
+    max     = 300,
+}
+local STATE_FILE = "mdrb_auto.txt"
+local unitsConst, traitsConst, unitByNum, bannersConst, itemType
+
+local function saveAuto()
+    local t = tostring(AUTO.on) .. "\n" .. AUTO.targets .. "\n" .. tostring(AUTO.pulls)
+    pcall(writefile, STATE_FILE, t)
+end
+
+local function loadAuto()
+    if type(readfile) ~= "function" then return end
+    local ok, t = pcall(readfile, STATE_FILE)
+    if not ok or type(t) ~= "string" then return end
+    local a, b, c = t:match("([^\n]*)\n([^\n]*)\n([^\n]*)")
+    if a ~= nil then AUTO.on = (a == "true") end
+    if b and #b > 0 then AUTO.targets = b end
+    if c then AUTO.pulls = tonumber(c) or 0 end
+end
+
+local function ensureConsts()
+    if not unitsConst then unitsConst = reqAt("Shared", "Shared", "Constants", "Units") end
+    if not traitsConst then traitsConst = reqAt("Shared", "Shared", "Constants", "Traits") end
+    if not bannersConst then bannersConst = reqAt("Lobby", "Shared", "Constants", "Banners") end
+    if not itemType then itemType = reqAt("Shared", "Shared", "Types", "ItemType") end
+    if not unitByNum then
+        unitByNum = {}
+        if type(unitsConst) == "table" then
+            for k, info in pairs(unitsConst) do
+                if type(info) == "table" then
+                    if info.Id ~= nil then unitByNum[tostring(info.Id)] = info end
+                    unitByNum[tostring(k)] = info
+                end
+            end
+        end
+    end
+end
+
+local function countOf(key)
+    local d = profile()
+    local inv = d and d.inventory
+    if type(inv) ~= "table" then return 0 end
+    return tonumber(inv[key]) or 0
+end
+
+local function gems() return countOf((itemType and itemType.GEMS) or "gems") end
+local function tickets() return countOf((itemType and itemType.SUMMON_TICKET) or "summon_ticket") end
+
+local function bannerId()
+    local bt = reqAt("Shared", "Shared", "Types", "BannerType")
+    return (bt and bt.MEME_VERSE) or "memeverse"
+end
+
+local function pullCost()
+    local bc = bannersConst
+    local id = bannerId()
+    local cfg = bc and bc.banners and bc.banners[id]
+    return (cfg and tonumber(cfg.cost)) or (bc and tonumber(bc.SUMMON_COST)) or 50
+end
+
+local function invUUIDs()
+    local d = profile()
+    local out = {}
+    local inv = d and d.tower and d.tower.inventory
+    if type(inv) == "table" then
+        for uid in pairs(inv) do out[tostring(uid)] = true end
+    end
+    return out
+end
+
+local function parseTargets(str)
+    local out = {}
+    for tok in string.gmatch(str or "", "[^,]+") do
+        tok = tok:match("^%s*(.-)%s*$")
+        if #tok > 0 then out[#out + 1] = tok:lower() end
+    end
+    return out
+end
+
+local function unitInfo(u)
+    ensureConsts()
+    local info = unitByNum and unitByNum[tostring(u.id)]
+    local name = info and tostring(info.DisplayName or info.Name or ("Unit " .. tostring(u.id))) or ("Unit " .. tostring(u.id))
+    local rarity = info and tostring(info.Rarity or info.rarity or "") or ""
+    local traits = {}
+    if type(u.traits) == "table" then
+        for _, tk in ipairs(u.traits) do
+            local ti = traitsConst and traitsConst.METADATA and traitsConst.METADATA[tk]
+            traits[#traits + 1] = {
+                key = tostring(tk),
+                text = ti and tostring(ti.text or tk) or tostring(tk),
+                rarity = ti and tostring(ti.rarity or "") or "",
+            }
+        end
+    end
+    return name, rarity, traits
+end
+
+local function unitMatches(u, toks)
+    local name, rarity, traits = unitInfo(u)
+    local hay = { name:lower(), rarity:lower() }
+    if u.shiny or u.Shiny then hay[#hay + 1] = "shiny" end
+    for _, t in ipairs(traits) do
+        hay[#hay + 1] = t.key:lower()
+        hay[#hay + 1] = t.text:lower()
+        hay[#hay + 1] = t.rarity:lower()
+    end
+    for _, tok in ipairs(toks) do
+        for _, h in ipairs(hay) do
+            if h == tok or h:find(tok, 1, true) then
+                return true, name, rarity, traits
+            end
+        end
+    end
+    return false, name, rarity, traits
+end
+
+local function fmtUnit(name, rarity, traits, shiny)
+    local ts = {}
+    for _, t in ipairs(traits or {}) do ts[#ts + 1] = t.text end
+    return name .. " [" .. rarity .. "]" .. (shiny and " SHINY" or "") ..
+        (#ts > 0 and (" " .. table.concat(ts, ", ")) or "")
+end
+
+local function inventoryMap()
+    local d = profile()
+    local out = {}
+    local inv = d and d.tower and d.tower.inventory
+    if type(inv) == "table" then
+        for uid, u in pairs(inv) do out[tostring(uid)] = u end
+    end
+    return out
+end
+
+local function summonOnce()
+    local ev = reqAt("Shared", "Events", "summon")
+    if not ev or not ev.request or type(ev.request.FireServer) ~= "function" then
+        return false, "нет summon.request"
+    end
+    local before = inventoryMap()
+    local useTicket = tickets() > 0
+    local ok = pcall(function()
+        ev.request:FireServer({
+            bannerId = bannerId(),
+            amount = 1,
+            useTicket = useTicket,
+        })
+    end)
+    if not ok then return false, "FireServer error" end
+    local t0 = os.clock()
+    local fresh = {}
+    repeat
+        task.wait(0.1)
+        local now = inventoryMap()
+        fresh = {}
+        for uid, u in pairs(now) do
+            if not before[uid] then fresh[#fresh + 1] = u end
+        end
+    until #fresh > 0 or os.clock() - t0 > 5
+    return true, fresh
+end
+
+local autoActive = false
+
+local function stopAuto(reason)
+    autoActive = false
+    AUTO.on = false
+    AUTO.pulls = 0
+    saveAuto()
+    log("AUTO STOP: " .. tostring(reason))
+    if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: OFF" end
+end
+
+local function autoLoop()
+    local toks = parseTargets(AUTO.targets)
+    if #toks == 0 then stopAuto("пустой список целей") return end
+    if tickets() <= 0 and gems() < pullCost() then
+        stopAuto("нет валюты на ролл") return
+    end
+    if not freeze() then stopAuto("freeze не встал") return end
+    setState("frozen", "AUTO: кручу...", Color3.fromRGB(250, 205, 90))
+    local pulls = 0
+    while autoActive do
+        if AUTO.pulls >= AUTO.max then
+            stopAuto("лимит " .. AUTO.max .. " пулов - жми SAVE или ROLLBACK")
+            return
+        end
+        local cost = pullCost()
+        if tickets() <= 0 and gems() < cost then
+            log("валюта в памяти кончилась - ROLLBACK")
+            return "rejoin"
+        end
+        local ok, fresh = summonOnce()
+        if not ok then stopAuto(tostring(fresh)) return end
+        pulls = pulls + 1
+        AUTO.pulls = AUTO.pulls + 1
+        saveAuto()
+        local hit, desc = false, ""
+        for _, u in ipairs(fresh) do
+            local m, name, rarity, traits = unitMatches(u, toks)
+            desc = desc .. (desc ~= "" and "; " or "") ..
+                fmtUnit(name, rarity, traits, u.shiny or u.Shiny)
+            if m then hit = true end
+        end
+        log("pull " .. pulls .. ": " .. (desc ~= "" and desc or "нет юнита"))
+        if hit then
+            log("ЦЕЛЬ ВЫПАЛА: " .. desc)
+            stopAuto("успех - жми SAVE")
+            setState("frozen", "ЦЕЛЬ ЕСТЬ - жми SAVE", Color3.fromRGB(120, 220, 140))
+            return "keep"
+        end
+    end
+end
+local function startAuto()
+    if autoActive then return end
+    if not inLobby() then log("AUTO: только в лобби") return end
+    autoActive = true
+    AUTO.on = true
+    saveAuto()
+    if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: ON" end
+    task.spawn(function()
+        local res = autoLoop()
+        if res == "rejoin" and autoActive then
+            log("AUTO: реджойн, продолжаю")
+            rollback()
+        end
+    end)
 end
 
 -- ============ UI ============
@@ -255,9 +490,37 @@ button("ROLLBACK  (вернуть сейв)", 138, Color3.fromRGB(240, 110, 110)
     rollback()
 end)
 
+local autoBtn = button("AUTO ROLL: OFF", 178, Color3.fromRGB(170, 150, 250), function()
+    if autoActive then stopAuto("выключено вручную") return end
+    local tok = parseTargets(AUTO.targets)
+    if #tok == 0 then log("впиши цели через запятую") return end
+    AUTO.pulls = 0
+    startAuto()
+end)
+ui.autoBtn = autoBtn
+
+local tbox = Instance.new("TextBox")
+tbox.Size = UDim2.new(1, -24, 0, 26)
+tbox.Position = UDim2.fromOffset(12, 218)
+tbox.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
+tbox.BorderSizePixel = 0
+tbox.Text = AUTO.targets
+tbox.PlaceholderText = "цели: Mythic, Legendary, Shiny, <трейт>, <имя>"
+tbox.TextColor3 = Color3.fromRGB(225, 230, 240)
+tbox.PlaceholderColor3 = Color3.fromRGB(110, 115, 130)
+tbox.Font = Enum.Font.Code
+tbox.TextSize = 12
+tbox.ClearTextOnFocus = false
+tbox.Parent = win
+tbox.FocusLost:Connect(function()
+    AUTO.targets = tbox.Text
+    saveAuto()
+end)
+ui.targets = tbox
+
 local logLabel = Instance.new("TextLabel")
-logLabel.Size = UDim2.new(1, -24, 0, 100)
-logLabel.Position = UDim2.fromOffset(12, 184)
+logLabel.Size = UDim2.new(1, -24, 0, 92)
+logLabel.Position = UDim2.fromOffset(12, 252)
 logLabel.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
 logLabel.BorderSizePixel = 0
 logLabel.Text = ""
@@ -270,7 +533,7 @@ logLabel.TextWrapped = true
 logLabel.Parent = win
 ui.log = logLabel
 
-win.Size = UDim2.fromOffset(300, 296)
+win.Size = UDim2.fromOffset(300, 356)
 
 getgenv().MDRollback = {
     freeze   = freeze,
@@ -278,7 +541,13 @@ getgenv().MDRollback = {
     rollback = rollback,
     frozen   = isFrozen,
     config   = CONFIG,
+    auto     = AUTO,
+    startAuto = startAuto,
+    stopAuto  = stopAuto,
 }
+
+loadAuto()
+tbox.Text = AUTO.targets
 
 task.spawn(function()
     task.wait(0.4)
@@ -289,4 +558,12 @@ task.spawn(function()
     end
     log("готов. ключ заморозки: " .. CONFIG.key)
     if not profile() then log("профиль пока не виден - подожди загрузки") end
+    task.wait(1.0)
+    if AUTO.on and inLobby() then
+        if isFrozen() then
+            task.wait(4.0)
+        end
+        log("AUTO: продолжаю после реджойна")
+        startAuto()
+    end
 end)
