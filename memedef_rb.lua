@@ -516,6 +516,7 @@ local function stopTraitAuto(reason)
     saveAuto()
     log("TRAIT STOP: " .. tostring(reason))
     if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: OFF" end
+    if ui.traitStartBtn then ui.traitStartBtn.Text = "СТАРТ" end
 end
 
 local function traitTargetsFor(uid)
@@ -586,6 +587,7 @@ local function startTraitAuto()
     saveAuto()
     log("TRAIT start: uid=" .. tostring(AUTO.selUid):sub(1, 8) .. " shards=" .. tostring(traitShards()) .. " targets=" .. tostring(#traitTargetsFor(AUTO.selUid)))
     if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: ON" end
+    if ui.traitStartBtn then ui.traitStartBtn.Text = "СТОП" end
     task.spawn(function()
         local ok, res = xpcall(traitAutoLoop, function(e) return tostring(e) .. " | " .. tostring(debug.traceback("", 2)):gsub("\n", " | "):sub(1, 220) end)
         if not ok then
@@ -733,14 +735,8 @@ button("ЦЕЛИ: персонаж + трейт  (выбор из инвента
     if ui.toggleTargets then ui.toggleTargets() end
 end)
 
-local traitBtn = button("TRAIT WISHES: OFF", 290, Color3.fromRGB(230, 120, 190), function()
-    if traitAutoActive then stopTraitAuto("выключено вручную") return end
-    if ui.toggleTraitWin and not ui.traitWinVisible() then ui.toggleTraitWin(true) end
-    if tostring(AUTO.selUid or "") == "" then
-        log("выбери юнита в окне TRAIT WISHES и жми ещё раз")
-        return
-    end
-    startTraitAuto()
+local traitBtn = button("TRAIT WISHES  (выбрать юнита + трейт)", 290, Color3.fromRGB(230, 120, 190), function()
+    if ui.toggleTraitWin then ui.toggleTraitWin() end
 end)
 ui.traitBtn = traitBtn
 
@@ -1174,7 +1170,7 @@ local tUnitsSf = mkScroll(tww, 10, 80, 200, 196)
 local tTraitsSf = mkScroll(tww, 216, 80, 194, 196)
 
 local tAddBtn = Instance.new("TextButton")
-tAddBtn.Size = UDim2.new(1, -20, 0, 30)
+tAddBtn.Size = UDim2.fromOffset(262, 30)
 tAddBtn.Position = UDim2.fromOffset(10, 282)
 tAddBtn.BackgroundColor3 = Color3.fromRGB(230, 120, 190)
 tAddBtn.BorderSizePixel = 0
@@ -1183,6 +1179,18 @@ tAddBtn.TextColor3 = Color3.fromRGB(15, 15, 18)
 tAddBtn.Font = Enum.Font.GothamBold
 tAddBtn.TextSize = 13
 tAddBtn.Parent = tww
+
+local tStartBtn = Instance.new("TextButton")
+tStartBtn.Size = UDim2.fromOffset(126, 30)
+tStartBtn.Position = UDim2.fromOffset(284, 282)
+tStartBtn.BackgroundColor3 = Color3.fromRGB(120, 220, 140)
+tStartBtn.BorderSizePixel = 0
+tStartBtn.Text = "СТАРТ"
+tStartBtn.TextColor3 = Color3.fromRGB(15, 15, 18)
+tStartBtn.Font = Enum.Font.GothamBold
+tStartBtn.TextSize = 13
+tStartBtn.Parent = tww
+ui.traitStartBtn = tStartBtn
 
 local tPairsLabel = Instance.new("TextLabel")
 tPairsLabel.Size = UDim2.new(1, -20, 0, 16)
@@ -1241,6 +1249,7 @@ tRefreshUnits = function()
     for i, e in ipairs(list) do
         local disp = e.name .. e.shine .. " · " .. e.trait .. " #" .. e.uid:sub(1, 4)
         local b = rowButton(tUnitsSf, i, disp, h, function()
+            if not selTU or selTU.uid ~= e.uid then selTT = nil end
             selTU = e
             AUTO.selUid = e.uid
             saveAuto()
@@ -1294,6 +1303,37 @@ tRefreshPairs = function()
     end
     tPairsSf.CanvasSize = UDim2.new(0, 0, 0, 8 + math.max(#AUTO.traitPairs, 0) * (h + 2))
 end
+
+tStartBtn.MouseButton1Click:Connect(function()
+    if traitAutoActive then
+        stopTraitAuto("выключено вручную")
+    else
+        if not selTU and tostring(AUTO.selUid or "") ~= "" then
+            for _, e in ipairs(ownedUnits()) do
+                if e.uid == tostring(AUTO.selUid) then selTU = e break end
+            end
+        end
+        if not selTU then log("выбери юнита в списке слева") return end
+        AUTO.selUid = selTU.uid
+        if selTT then
+            local found = false
+            for _, p in ipairs(AUTO.traitPairs) do
+                if tostring(p.uid) == selTU.uid and p.trait == selTT.key then found = true break end
+            end
+            if not found then
+                AUTO.traitPairs[#AUTO.traitPairs + 1] = {
+                    uid = selTU.uid, trait = selTT.key, name = selTU.name, traitText = selTT.text,
+                }
+                if tRefreshPairs then tRefreshPairs() end
+            end
+        elseif #traitTargetsFor(selTU.uid) == 0 then
+            log("выбери трейт-цель справа")
+            return
+        end
+        saveAuto()
+        startTraitAuto()
+    end
+end)
 
 tAddBtn.MouseButton1Click:Connect(function()
     if not selTU then log("выбери юнита слева") return end
