@@ -1,4 +1,4 @@
-# Meme Defense — Rollback
+﻿# Meme Defense — Rollback
 
 Standalone cloud-save rollback for Meme Defense (Roblox). No key, no external server.
 Executor: Potassium. Run in the **Lobby**.
@@ -25,3 +25,12 @@ loadstring(game:HttpGet(u))()
 - `memedef_rb.lua` — сам чит (меню + логика)
 
 Обновление: правишь `memedef_rb.lua` в репе — у всех новая версия при следующем запуске loader.lua.
+
+## AUTO ROLL
+
+Кнопка **AUTO ROLL** в окне:
+- поле целей: через запятую — редкость (Mythic, Legendary), Shiny, ключ/текст трейта, имя юнита;
+- жмёшь кнопку → сам морозит сейв, крутит по 1 пулу, читает новые юниты из памяти;
+- совпало с целью → останавливается со статусом `ЦЕЛЬ ЕСТЬ - жми SAVE`;
+- валюта в памяти кончилась → сам делает ROLLBACK (реджойн), скрипт возвращается через queue_on_teleport и продолжает крутить;
+- лимит `AUTO.max = 300` пулов. Состояние (цели/вкл/счётчик) в `mdrb_auto.txt`.
