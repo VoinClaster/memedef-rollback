@@ -374,7 +374,7 @@ end
 local function autoLoop()
     local pairsMode = #AUTO.pairs > 0
     local toks = pairsMode and {} or parseTargets(AUTO.targets)
-    log("AUTO start: pairs=" .. #AUTO.pairs .. " tokens=" .. #toks .. " gems=" .. tostring(gems()) .. " tickets=" .. tostring(tickets()))
+    log("AUTO start: pairs=" .. #AUTO.pairs .. " tokens=" .. #toks .. " gems=" .. tostring(gems()) .. " tickets=" .. tostring(tickets()) .. " banner=" .. tostring(bannerId()) .. " cost=" .. tostring(pullCost()))
     if not pairsMode and #toks == 0 then stopAuto("пустой список целей") return end
     if tickets() <= 0 and gems() < pullCost() then
         stopAuto("нет валюты на ролл") return
@@ -400,8 +400,12 @@ local function autoLoop()
         saveAuto()
         local hit, desc = false, ""
         for _, u in ipairs(fresh) do
-            local m, name, rarity, traits = pairsMode
-                and unitMatchesPairs(u, AUTO.pairs) or unitMatches(u, toks)
+            local m, name, rarity, traits
+            if pairsMode then
+                m, name, rarity, traits = unitMatchesPairs(u, AUTO.pairs)
+            else
+                m, name, rarity, traits = unitMatches(u, toks)
+            end
             desc = desc .. (desc ~= "" and "; " or "") ..
                 fmtUnit(name, rarity, traits, u.shiny or u.Shiny)
             if m then hit = true end
