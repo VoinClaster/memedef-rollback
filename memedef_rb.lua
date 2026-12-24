@@ -1792,3 +1792,119 @@ ui.toggleTraitWin = function(show)
     end
 end
 
+-- ============ TUTORIAL AUTO-SKIP ============
+local tutBusy = false
+local tutSeen = setmetatable({}, { __mode = "k" })
+
+local function tFindNet(name)
+    local ok, net = pcall(reqAt, "Shared", "Shared", "Network")
+    if not ok or type(net) ~= "table" or type(net.lobby) ~= "table" then return nil end
+    local e = net.lobby[name]
+    if e == nil then return nil end
+    if type(e) ~= "table" then return e end
+    for _, k in ipairs({ "instance", "Instance", "remote", "event", "RemoteEvent", "value", "obj" }) do
+        local v = e[k]
+        if v ~= nil and (type(v) == "userdata" or type(v) == "table") then return v end
+    end
+    if type(e.FireServer) == "function" or type(e.InvokeServer) == "function" or type(e.Call) == "function" then return e end
+    return nil
+end
+
+local function tCallRemote(remote, ...)
+    if remote == nil then return false end
+    local ok = pcall(function()
+        if type(remote.FireServer) == "function" then remote:FireServer(...)
+        elseif type(remote.InvokeServer) == "function" then remote:InvokeServer(...)
+        elseif type(remote.Call) == "function" then remote:Call(...) end
+    end)
+    return ok
+end
+
+local function tClick(btn)
+    if type(firesignal) == "function" then
+        if pcall(firesignal, btn.MouseButton1Click) then return true end
+    end
+    if type(getconnections) == "function" then
+        if pcall(function()
+            for _, c in ipairs(getconnections(btn.MouseButton1Click)) do
+                if type(c) == "table" and type(c.Fire) == "function" then c:Fire() end
+            end
+        end) then return true end
+    end
+    return false
+end
+
+local function tIsTutName(n)
+    n = tostring(n):lower()
+    return n:find("firstjoin", 1, true) or n:find("tutorial", 1, true) or n:find("pickmeme", 1, true) ~= nil
+end
+
+local function tHandle(gui)
+    if tutBusy then return end
+    tutBusy = true
+    task.wait(0.35)
+    local skipBtn
+    local okDesc, descs = pcall(function() return gui:GetDescendants() end)
+    if okDesc and type(descs) == "table" then
+        for _, d in ipairs(descs) do
+            if d:IsA("TextButton") or d:IsA("ImageButton") then
+                local t = string.lower(tostring(d.Text or d.Name))
+                if t:find("skip", 1, true) or t:find("пропуст", 1, true) then
+                    skipBtn = d
+                    break
+                end
+            end
+        end
+    end
+    if skipBtn then
+        log("TUT: жму " .. tostring(skipBtn.Text or skipBtn.Name))
+        tClick(skipBtn)
+        task.wait(0.7)
+    end
+    local rem = tFindNet("complete_tutorial")
+    if rem ~= nil then
+        tCallRemote(rem)
+        log("TUT: complete_tutorial отправлен")
+    end
+    tutBusy = false
+end
+
+local function tWatchGui(g)
+    pcall(function()
+        g.DescendantAdded:Connect(function(d)
+            if d:IsA("TextButton") or d:IsA("ImageButton") then
+                local t = string.lower(tostring(d.Text or d.Name))
+                if t:find("skip", 1, true) or t:find("пропуст", 1, true) then
+                    task.defer(function() tHandle(g) end)
+                end
+            end
+        end)
+    end)
+    tHandle(g)
+end
+
+task.spawn(function()
+    local ok, pg = pcall(function()
+        return game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui", 60)
+    end)
+    if not ok or not pg then return end
+    local function scan()
+        for _, c in ipairs(pg:GetChildren()) do
+            if not tutSeen[c] then
+                tutSeen[c] = true
+                if tIsTutName(c.Name) then tWatchGui(c) end
+            end
+        end
+    end
+    scan()
+    pcall(function()
+        pg.ChildAdded:Connect(function(c)
+            task.defer(function()
+                if not tutSeen[c] then
+                    tutSeen[c] = true
+                    if tIsTutName(c.Name) then tWatchGui(c) end
+                end
+            end)
+        end)
+    end)
+end)
