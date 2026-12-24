@@ -11,7 +11,7 @@ local CONFIG = {
     lobbyPlace = 84239731451245,
     freezeWait = 3.0,
     cleanWait  = 3.0,
-    autoTeleport = false,  -- false: rollback = "выйди из игры и зайди снова" (телепорт ловит чёрный экран)
+    autoTeleport = true,   -- rollback сам кидает на другой сервер (на слабых сетях возможен чёрный экран - тогда выйди/зайди руками)
 }
 
 local RS      = game:GetService("ReplicatedStorage")
