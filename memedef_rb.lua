@@ -152,9 +152,10 @@ end
 
 local rollbackBusy = false
 
-local function rejoinTeleport(useFallback)
+-- sameServer=false -> переход в другой сервер лобби (без чёрного экрана same-instance глюка)
+local function rejoinTeleport(sameServer)
     local ok, err
-    if not useFallback and type(TPS.TeleportToPlaceInstance) == "function" then
+    if sameServer and type(TPS.TeleportToPlaceInstance) == "function" then
         ok, err = pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
     else
         ok, err = pcall(TPS.Teleport, TPS, CONFIG.lobbyPlace, LP)
