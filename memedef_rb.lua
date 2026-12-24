@@ -150,12 +150,58 @@ local function unfreeze()
     return false
 end
 
+local rollbackBusy = false
+
+local function rejoinTeleport(useFallback)
+    local ok, err
+    if not useFallback and type(TPS.TeleportToPlaceInstance) == "function" then
+        ok, err = pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
+    else
+        ok, err = pcall(TPS.Teleport, TPS, CONFIG.lobbyPlace, LP)
+    end
+    if ok then return true end
+    log("teleport error: " .. tostring(err))
+    return false
+end
+
 local function rollback()
     if not inLobby() then log("rollback только в лобби"); return end
     if not isFrozen() then log("сначала Freeze"); return end
+    if rollbackBusy then log("rejoin уже идёт..."); return end
+    rollbackBusy = true
     local q = armReexec()
     log(q and "rejoin: меню вернётся само" or "rejoin: запусти скрипт снова")
-    pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
+    log("ROLLBACK: реджойн...")
+
+    local fails = 0
+    local conn
+    local okConn, c = pcall(function()
+        return TPS.TeleportInitFailed:Connect(function(plr, res)
+            if plr ~= LP then return end
+            fails = fails + 1
+            log("teleport fail: " .. tostring(res) .. " (попытка " .. fails .. ")")
+            task.delay(1.2, function()
+                if not rollbackBusy then return end
+                if fails <= 4 then
+                    if not rejoinTeleport(false) then rejoinTeleport(true) end
+                else
+                    rejoinTeleport(true)
+                end
+            end)
+        end)
+    end)
+    if okConn then conn = c end
+    if not rejoinTeleport(false) then rejoinTeleport(true) end
+
+    task.delay(12, function()
+        if not rollbackBusy then return end
+        log("телепорт завис - перехожу на другой сервер")
+        if not rejoinTeleport(true) then rejoinTeleport(false) end
+    end)
+    task.delay(30, function()
+        rollbackBusy = false
+        if conn then pcall(function() conn:Disconnect() end) end
+    end)
 end
 
 -- ============ AUTO ============
