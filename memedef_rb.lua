@@ -11,6 +11,7 @@ local CONFIG = {
     lobbyPlace = 84239731451245,
     freezeWait = 3.0,
     cleanWait  = 3.0,
+    autoTeleport = false,  -- false: rollback = "выйди из игры и зайди снова" (телепорт ловит чёрный экран)
 }
 
 local RS      = game:GetService("ReplicatedStorage")
@@ -194,6 +195,31 @@ local function rollback()
     if not inLobby() then log("rollback только в лобби"); return end
     if not isFrozen() then log("сначала Freeze"); return end
     if rollbackBusy then log("rejoin уже идёт..."); return end
+    if not CONFIG.autoTeleport then
+        autoActive = false
+        traitAutoActive = false
+        if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: OFF" end
+        if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: OFF" end
+        if ui.traitStartBtn then ui.traitStartBtn.Text = "СТАРТ" end
+        setState("manual", "ROLLBACK: ВЫЙДИ И ЗАЙДИ СНОВА", Color3.fromRGB(250, 205, 90))
+        log("ROLLBACK: выйди из игры (Esc > Leave) и зайди снова - облако старое, AUTO продолжится")
+        local holder = ui.win and ui.win.Parent
+        if holder and not holder:FindFirstChild("MD_RB_Banner") then
+            local b = Instance.new("TextLabel")
+            b.Name = "MD_RB_Banner"
+            b.Size = UDim2.new(0, 540, 0, 78)
+            b.Position = UDim2.new(0.5, -270, 0.1, 0)
+            b.BackgroundColor3 = Color3.fromRGB(30, 24, 12)
+            b.BorderSizePixel = 0
+            b.Text = "ROLLBACK: выйди из игры (Esc > Leave) и зайди снова.\nОблако старое. AUTO продолжится после перезапуска скрипта."
+            b.TextColor3 = Color3.fromRGB(255, 210, 110)
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 16
+            b.TextWrapped = true
+            b.Parent = holder
+        end
+        return
+    end
     rollbackBusy = true
     local q = armReexec()
     log(q and "rejoin: меню вернётся само" or "rejoin: запусти скрипт снова")
