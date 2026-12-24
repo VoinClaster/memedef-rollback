@@ -203,8 +203,7 @@ local function rollback()
         autoActive = false
         traitAutoActive = false
         if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: OFF" end
-        if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: OFF" end
-        if ui.traitStartBtn then ui.traitStartBtn.Text = "СТАРТ" end
+            if ui.traitStartBtn then ui.traitStartBtn.Text = "СТАРТ" end
         setState("manual", "ROLLBACK: ВЫЙДИ И ЗАЙДИ СНОВА", Color3.fromRGB(250, 205, 90))
         log("ROLLBACK: выйди из игры (Esc > Leave) и зайди снова - облако старое, AUTO продолжится")
         local holder = ui.win and ui.win.Parent
@@ -629,7 +628,6 @@ local function stopTraitAuto(reason)
     if AUTO.mode == "trait" then AUTO.traitRolls = 0 end
     saveAuto()
     log("TRAIT STOP: " .. tostring(reason))
-    if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: OFF" end
     if ui.traitStartBtn then ui.traitStartBtn.Text = "СТАРТ" end
 end
 
@@ -701,7 +699,6 @@ local function startTraitAuto()
     AUTO.traitRolls = 0
     saveAuto()
     log("TRAIT start: uid=" .. tostring(AUTO.selUid):sub(1, 8) .. " shards=" .. tostring(traitShards()) .. " targets=" .. tostring(#traitTargetsFor(AUTO.selUid)))
-    if ui.traitBtn then ui.traitBtn.Text = "TRAIT WISHES: ON" end
     if ui.traitStartBtn then ui.traitStartBtn.Text = "СТОП" end
     task.spawn(function()
         local ok, res = xpcall(traitAutoLoop, function(e) return tostring(e) .. " | " .. tostring(debug.traceback("", 2)):gsub("\n", " | "):sub(1, 220) end)
@@ -717,72 +714,310 @@ local function startTraitAuto()
     end)
 end
 
+-- ============ THEME ============
+local THEMES = {
+    { name = "NEON", bg = Color3.fromRGB(10, 12, 18), panel = Color3.fromRGB(16, 20, 30), panel2 = Color3.fromRGB(22, 28, 42),
+      row = Color3.fromRGB(23, 29, 44), rowHL = Color3.fromRGB(25, 44, 58), faint = Color3.fromRGB(38, 48, 68),
+      accent = Color3.fromRGB(70, 235, 200), accent2 = Color3.fromRGB(105, 160, 255), accentText = Color3.fromRGB(8, 16, 20),
+      title = Color3.fromRGB(236, 244, 252), text = Color3.fromRGB(208, 220, 236), dim = Color3.fromRGB(116, 134, 160),
+      ok = Color3.fromRGB(110, 235, 150), warn = Color3.fromRGB(250, 205, 90), danger = Color3.fromRGB(250, 105, 118) },
+    { name = "VAPOR", bg = Color3.fromRGB(15, 11, 22), panel = Color3.fromRGB(24, 17, 36), panel2 = Color3.fromRGB(32, 22, 48),
+      row = Color3.fromRGB(32, 23, 50), rowHL = Color3.fromRGB(54, 30, 72), faint = Color3.fromRGB(58, 42, 84),
+      accent = Color3.fromRGB(255, 105, 205), accent2 = Color3.fromRGB(140, 115, 255), accentText = Color3.fromRGB(20, 8, 22),
+      title = Color3.fromRGB(248, 238, 255), text = Color3.fromRGB(228, 212, 245), dim = Color3.fromRGB(150, 128, 175),
+      ok = Color3.fromRGB(130, 240, 190), warn = Color3.fromRGB(255, 195, 110), danger = Color3.fromRGB(255, 100, 120) },
+    { name = "ACID", bg = Color3.fromRGB(8, 13, 10), panel = Color3.fromRGB(13, 21, 16), panel2 = Color3.fromRGB(18, 30, 22),
+      row = Color3.fromRGB(18, 32, 23), rowHL = Color3.fromRGB(26, 52, 32), faint = Color3.fromRGB(36, 62, 42),
+      accent = Color3.fromRGB(170, 245, 90), accent2 = Color3.fromRGB(70, 215, 150), accentText = Color3.fromRGB(10, 20, 8),
+      title = Color3.fromRGB(238, 250, 232), text = Color3.fromRGB(212, 236, 208), dim = Color3.fromRGB(118, 150, 124),
+      ok = Color3.fromRGB(150, 250, 140), warn = Color3.fromRGB(250, 215, 95), danger = Color3.fromRGB(250, 110, 110) },
+    { name = "BLOOD", bg = Color3.fromRGB(15, 9, 10), panel = Color3.fromRGB(25, 14, 16), panel2 = Color3.fromRGB(36, 19, 22),
+      row = Color3.fromRGB(38, 21, 24), rowHL = Color3.fromRGB(64, 26, 30), faint = Color3.fromRGB(76, 38, 42),
+      accent = Color3.fromRGB(255, 85, 95), accent2 = Color3.fromRGB(255, 150, 80), accentText = Color3.fromRGB(22, 6, 8),
+      title = Color3.fromRGB(255, 238, 238), text = Color3.fromRGB(240, 214, 214), dim = Color3.fromRGB(162, 124, 128),
+      ok = Color3.fromRGB(150, 230, 140), warn = Color3.fromRGB(255, 200, 100), danger = Color3.fromRGB(255, 100, 100) },
+    { name = "GOLD", bg = Color3.fromRGB(14, 12, 8), panel = Color3.fromRGB(24, 20, 13), panel2 = Color3.fromRGB(35, 29, 18),
+      row = Color3.fromRGB(36, 30, 19), rowHL = Color3.fromRGB(60, 49, 26), faint = Color3.fromRGB(72, 60, 34),
+      accent = Color3.fromRGB(255, 205, 95), accent2 = Color3.fromRGB(255, 150, 70), accentText = Color3.fromRGB(20, 14, 4),
+      title = Color3.fromRGB(255, 248, 230), text = Color3.fromRGB(240, 232, 210), dim = Color3.fromRGB(160, 148, 118),
+      ok = Color3.fromRGB(150, 230, 140), warn = Color3.fromRGB(255, 200, 100), danger = Color3.fromRGB(255, 110, 100) },
+}
+local THEME_SLOTS = {}
+local THEME_IDX = 1
+do
+    local ok, t = pcall(readfile, "mdrb_theme.txt")
+    local n = ok and tonumber(t) or nil
+    if n and THEMES[n] then THEME_IDX = n end
+end
+local function th() return THEMES[THEME_IDX] end
+local function B(inst, prop, key)
+    THEME_SLOTS[#THEME_SLOTS + 1] = { i = inst, p = prop, k = key }
+    inst[prop] = type(key) == "function" and key(th()) or th()[key]
+    return inst
+end
+local function applyTheme(idx)
+    THEME_IDX = ((idx - 1) % #THEMES) + 1
+    local t = th()
+    for _, s in ipairs(THEME_SLOTS) do
+        pcall(function() s.i[s.p] = type(s.k) == "function" and s.k(t) or t[s.k] end)
+    end
+    pcall(writefile, "mdrb_theme.txt", tostring(THEME_IDX))
+    if ui.themeBtn then ui.themeBtn.Text = t.name end
+    log("тема: " .. t.name)
+end
+local function onNextTheme()
+    applyTheme(THEME_IDX + 1)
+end
+
 -- ============ UI ============
-local parent = (gethui and gethui()) or game:GetService("CoreGui")
-local old = parent:FindFirstChild("MD_Rollback")
-if old then old:Destroy() end
+local hui = (gethui and gethui()) or game:GetService("CoreGui")
+local oldGui = hui:FindFirstChild("MD_Rollback")
+if oldGui then oldGui:Destroy() end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MD_Rollback"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = parent
+gui.Parent = hui
 
-local win = Instance.new("Frame")
-win.Size = UDim2.fromOffset(300, 292)
-win.Position = UDim2.new(0.5, -150, 0.5, -146)
-win.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
-win.BorderSizePixel = 0
-win.Active = true
-win.Draggable = true
-win.Parent = gui
+local function mk(cls, props)
+    local o = Instance.new(cls)
+    for k, v in pairs(props or {}) do o[k] = v end
+    return o
+end
+
+local function round(inst, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r)
+    c.Parent = inst
+    return inst
+end
+
+local function stroke(inst, key, thick, alpha)
+    local s = Instance.new("UIStroke")
+    s.Thickness = thick or 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Transparency = alpha or 0
+    s.Color = type(key) == "function" and key(th()) or th()[key]
+    THEME_SLOTS[#THEME_SLOTS + 1] = { i = s, p = "Color", k = key }
+    s.Parent = inst
+    return s
+end
+
+local function gradient(inst, k1, k2, rot)
+    local g = Instance.new("UIGradient")
+    g.Rotation = rot or 0
+    g.Color = ColorSequence.new(
+        type(k1) == "function" and k1(th()) or th()[k1],
+        type(k2) == "function" and k2(th()) or th()[k2])
+    THEME_SLOTS[#THEME_SLOTS + 1] = { i = g, p = "Color", k = function(t)
+        return ColorSequence.new(
+            type(k1) == "function" and k1(t) or t[k1],
+            type(k2) == "function" and k2(t) or t[k2])
+    end }
+    g.Parent = inst
+    return g
+end
+
+local win = mk("Frame", {
+    Size = UDim2.fromOffset(336, 588),
+    Position = UDim2.new(0.5, -168, 0.5, -294),
+    BorderSizePixel = 0,
+    Active = true,
+    ClipsDescendants = true,
+    Parent = gui,
+})
+B(win, "BackgroundColor3", "bg")
+round(win, 16)
+stroke(win, "faint", 1.5, 0)
 ui.win = win
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -16, 0, 34)
-title.Position = UDim2.fromOffset(12, 2)
-title.BackgroundTransparency = 1
-title.Text = "Meme Defense  |  Rollback"
-title.TextColor3 = Color3.fromRGB(235, 235, 240)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 15
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = win
+local head = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 62),
+    BackgroundColor3 = Color3.fromRGB(16, 20, 30),
+    BorderSizePixel = 0,
+    Parent = win,
+})
+B(head, "BackgroundColor3", "panel")
 
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -24, 0, 18)
-status.Position = UDim2.fromOffset(12, 34)
-status.BackgroundTransparency = 1
-status.Text = "clean"
-status.TextColor3 = Color3.fromRGB(140, 200, 150)
-status.Font = Enum.Font.Code
-status.TextSize = 13
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = win
+local headLine = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 3),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BorderSizePixel = 0,
+    Parent = win,
+})
+gradient(headLine, "accent", "accent2")
+
+local title = mk("TextLabel", {
+    Position = UDim2.fromOffset(14, 9),
+    Size = UDim2.fromOffset(170, 24),
+    BackgroundTransparency = 1,
+    Text = "MEME DEFENSE",
+    Font = Enum.Font.GothamBlack,
+    TextSize = 18,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = win,
+})
+B(title, "TextColor3", "title")
+
+local sub = mk("TextLabel", {
+    Position = UDim2.fromOffset(15, 35),
+    Size = UDim2.fromOffset(170, 16),
+    BackgroundTransparency = 1,
+    Text = "rollback  ·  auto roll  ·  traits",
+    Font = Enum.Font.Code,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = win,
+})
+B(sub, "TextColor3", "accent")
+
+local themeBtn = mk("TextButton", {
+    Position = UDim2.new(1, -128, 0, 10),
+    Size = UDim2.fromOffset(58, 22),
+    BackgroundTransparency = 0,
+    BorderSizePixel = 0,
+    Text = th().name,
+    Font = Enum.Font.GothamBold,
+    TextSize = 10,
+    AutoButtonColor = false,
+    Parent = win,
+})
+B(themeBtn, "BackgroundColor3", "panel2")
+B(themeBtn, "TextColor3", "accent")
+round(themeBtn, 8)
+stroke(themeBtn, "accent", 1, 0.35)
+themeBtn.MouseButton1Click:Connect(onNextTheme)
+ui.themeBtn = themeBtn
+
+local minBtn = mk("TextButton", {
+    Position = UDim2.new(1, -64, 0, 10),
+    Size = UDim2.fromOffset(22, 22),
+    BorderSizePixel = 0,
+    BackgroundTransparency = 0,
+    Text = "–",
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    AutoButtonColor = false,
+    Parent = win,
+})
+B(minBtn, "BackgroundColor3", "panel2")
+B(minBtn, "TextColor3", "dim")
+round(minBtn, 8)
+
+local closeBtn = mk("TextButton", {
+    Position = UDim2.new(1, -34, 0, 10),
+    Size = UDim2.fromOffset(22, 22),
+    BorderSizePixel = 0,
+    BackgroundTransparency = 0,
+    Text = "×",
+    Font = Enum.Font.GothamBold,
+    TextSize = 16,
+    AutoButtonColor = false,
+    Parent = win,
+})
+B(closeBtn, "BackgroundColor3", "panel2")
+B(closeBtn, "TextColor3", "danger")
+round(closeBtn, 8)
+closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+local body = mk("Frame", {
+    Position = UDim2.fromOffset(0, 66),
+    Size = UDim2.new(1, 0, 1, -66),
+    BackgroundTransparency = 1,
+    Parent = win,
+})
+
+local dragging, dragStart, startPos = false, nil, nil
+win.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = win.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+win.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        if dragging and dragStart then
+            local d = input.Position - dragStart
+            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end
+end)
+
+local statusPill = mk("Frame", {
+    Size = UDim2.new(1, -24, 0, 30),
+    Position = UDim2.fromOffset(12, 10),
+    BackgroundColor3 = Color3.fromRGB(23, 29, 44),
+    BorderSizePixel = 0,
+    Parent = body,
+})
+B(statusPill, "BackgroundColor3", "row")
+round(statusPill, 10)
+
+local dot = mk("Frame", {
+    Size = UDim2.fromOffset(8, 8),
+    Position = UDim2.fromOffset(11, 11),
+    BackgroundColor3 = Color3.fromRGB(140, 200, 150),
+    BorderSizePixel = 0,
+    Parent = statusPill,
+})
+round(dot, 99)
+ui.dot = dot
+
+local status = mk("TextLabel", {
+    Size = UDim2.new(1, -34, 1, 0),
+    Position = UDim2.fromOffset(26, 0),
+    BackgroundTransparency = 1,
+    Text = "clean",
+    Font = Enum.Font.Code,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    Parent = statusPill,
+})
+B(status, "TextColor3", function(t) return t.ok end)
 ui.status = status
+ui.statusPill = statusPill
 
 setState = function(s, text, col)
     STATE = s
     if ui.status then
         ui.status.Text = text or s
-        ui.status.TextColor3 = col or Color3.fromRGB(140, 200, 150)
+        ui.status.TextColor3 = col or th().ok
     end
+    if ui.dot then ui.dot.BackgroundColor3 = col or th().ok end
 end
 
 local busy = false
 
-local function button(text, y, col, fn)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, -24, 0, 34)
-    b.Position = UDim2.fromOffset(12, y)
-    b.BackgroundColor3 = col
-    b.BorderSizePixel = 0
-    b.Text = text
-    b.TextColor3 = Color3.fromRGB(15, 15, 18)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 14
-    b.AutoButtonColor = true
-    b.Parent = win
+local function button(text, y, colKey, fn)
+    local base = type(colKey) == "Color3" and colKey or th()[colKey]
+    local txtKey = (colKey == "row" or colKey == "panel2") and "title" or "accentText"
+    local b = mk("TextButton", {
+        Size = UDim2.new(1, -24, 0, 36),
+        Position = UDim2.fromOffset(12, y),
+        BackgroundColor3 = base,
+        BorderSizePixel = 0,
+        Text = text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        AutoButtonColor = false,
+        TextColor3 = th()[txtKey],
+        Parent = body,
+    })
+    if type(colKey) ~= "Color3" then
+        THEME_SLOTS[#THEME_SLOTS + 1] = { i = b, p = "BackgroundColor3", k = colKey }
+        THEME_SLOTS[#THEME_SLOTS + 1] = { i = b, p = "TextColor3", k = txtKey }
+    end
+    round(b, 10)
+    b.MouseEnter:Connect(function() b.Size = UDim2.new(1, -20, 0, 36); b.Position = UDim2.fromOffset(10, y) end)
+    b.MouseLeave:Connect(function() b.Size = UDim2.new(1, -24, 0, 36); b.Position = UDim2.fromOffset(12, y) end)
     b.MouseButton1Click:Connect(function()
         if busy then return end
         busy = true
@@ -795,27 +1030,36 @@ local function button(text, y, col, fn)
     return b
 end
 
-button("FREEZE  (заморозить сейв)", 58, Color3.fromRGB(250, 205, 90), function()
-    setState(STATE, "freezing...", Color3.fromRGB(250, 205, 90))
+button("FREEZE  ·  заморозить сейв", 48, "warn", function()
+    setState(STATE, "freezing...", th().warn)
     if freeze() then
-        setState("frozen", "FROZEN - игра не сохраняется", Color3.fromRGB(250, 205, 90))
+        setState("frozen", "FROZEN - игра не сохраняется", th().warn)
     else
-        setState(isFrozen() and "frozen" or "clean", isFrozen() and "FROZEN" or "clean", Color3.fromRGB(140, 200, 150))
+        setState(isFrozen() and "frozen" or "clean", isFrozen() and "FROZEN" or "clean", isFrozen() and th().warn or th().ok)
     end
 end)
 
-button("SAVE  (оставить как есть)", 98, Color3.fromRGB(120, 220, 140), function()
-    setState(STATE, "saving...", Color3.fromRGB(120, 220, 140))
+local saveBtn = button("SAVE", 90, "ok", function()
+    setState(STATE, "saving...", th().ok)
     if unfreeze() then
-        setState("clean", "SAVED - изменения ушли в облако", Color3.fromRGB(120, 220, 140))
+        setState("clean", "SAVED - изменения ушли в облако", th().ok)
+    else
+        setState(STATE, "SAVE не применился", th().danger)
+        log("SAVE не прошёл: " .. tostring(STATE))
     end
 end)
+saveBtn.Size = UDim2.new(0.5, -16, 0, 34)
+saveBtn.Position = UDim2.fromOffset(12, 90)
 
-button("ROLLBACK  (вернуть сейв)", 138, Color3.fromRGB(240, 110, 110), function()
+local rollBtn = button("ROLLBACK", 90, "danger", function()
+    log("ROLLBACK: выхожу на другой сервер...")
     rollback()
 end)
+rollBtn.Size = UDim2.new(0.5, -16, 0, 34)
+rollBtn.Position = UDim2.new(0.5, 4, 0, 90)
+rollBtn.MouseLeave:Connect(function() rollBtn.Size = UDim2.new(0.5, -16, 0, 34); rollBtn.Position = UDim2.new(0.5, 4, 0, 90) end)
 
-local autoBtn = button("AUTO ROLL: OFF", 178, Color3.fromRGB(170, 150, 250), function()
+local autoBtn = button("AUTO ROLL: OFF", 132, "accent", function()
     if autoActive then stopAuto("выключено вручную") return end
     local tok = parseTargets(AUTO.targets)
     if #AUTO.pairs == 0 and #tok == 0 then
@@ -827,50 +1071,79 @@ local autoBtn = button("AUTO ROLL: OFF", 178, Color3.fromRGB(170, 150, 250), fun
 end)
 ui.autoBtn = autoBtn
 
-local tbox = Instance.new("TextBox")
-tbox.Size = UDim2.new(1, -24, 0, 26)
-tbox.Position = UDim2.fromOffset(12, 218)
-tbox.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
-tbox.BorderSizePixel = 0
-tbox.Text = AUTO.targets
-tbox.PlaceholderText = "цели: Mythic, Legendary, Shiny, <трейт>, <имя>"
-tbox.TextColor3 = Color3.fromRGB(225, 230, 240)
-tbox.PlaceholderColor3 = Color3.fromRGB(110, 115, 130)
-tbox.Font = Enum.Font.Code
-tbox.TextSize = 12
-tbox.ClearTextOnFocus = false
-tbox.Parent = win
+local tbox = mk("TextBox", {
+    Size = UDim2.new(1, -24, 0, 28),
+    Position = UDim2.fromOffset(12, 174),
+    BackgroundColor3 = Color3.fromRGB(23, 29, 44),
+    BorderSizePixel = 0,
+    Text = AUTO.targets,
+    PlaceholderText = "цели: Mythic, Legendary, Shiny, <трейт>, <имя>",
+    TextColor3 = Color3.fromRGB(225, 230, 240),
+    PlaceholderColor3 = Color3.fromRGB(110, 115, 130),
+    Font = Enum.Font.Code,
+    TextSize = 12,
+    ClearTextOnFocus = false,
+    Parent = body,
+})
+B(tbox, "BackgroundColor3", "row")
+B(tbox, "TextColor3", "text")
+round(tbox, 8)
+stroke(tbox, "faint", 1, 0.4)
 tbox.FocusLost:Connect(function()
     AUTO.targets = tbox.Text
     saveAuto()
 end)
 ui.targets = tbox
 
-button("ЦЕЛИ: персонаж + трейт  (выбор из инвентаря)", 250, Color3.fromRGB(90, 160, 230), function()
+button("ЦЕЛИ  ·  персонаж + трейт", 208, "row", function()
     if ui.toggleTargets then ui.toggleTargets() end
 end)
 
-local traitBtn = button("TRAIT WISHES  (выбрать юнита + трейт)", 290, Color3.fromRGB(230, 120, 190), function()
+local traitBtn = button("TRAIT WISHES  ·  выбрать юнита + трейт", 252, "row", function()
     if ui.toggleTraitWin then ui.toggleTraitWin() end
 end)
 ui.traitBtn = traitBtn
 
-local logLabel = Instance.new("TextLabel")
-logLabel.Size = UDim2.new(1, -24, 0, 96)
-logLabel.Position = UDim2.fromOffset(12, 332)
-logLabel.BackgroundColor3 = Color3.fromRGB(12, 13, 17)
-logLabel.BorderSizePixel = 0
-logLabel.Text = ""
-logLabel.TextColor3 = Color3.fromRGB(150, 155, 168)
-logLabel.Font = Enum.Font.Code
-logLabel.TextSize = 11
-logLabel.TextXAlignment = Enum.TextXAlignment.Left
-logLabel.TextYAlignment = Enum.TextYAlignment.Top
-logLabel.TextWrapped = true
-logLabel.Parent = win
+local logBox = mk("Frame", {
+    Size = UDim2.new(1, -24, 0, 112),
+    Position = UDim2.fromOffset(12, 300),
+    BackgroundColor3 = Color3.fromRGB(11, 14, 20),
+    BorderSizePixel = 0,
+    Parent = body,
+})
+B(logBox, "BackgroundColor3", "bg")
+round(logBox, 10)
+stroke(logBox, "faint", 1, 0.5)
+
+local logLabel = mk("TextLabel", {
+    Size = UDim2.new(1, -16, 1, -12),
+    Position = UDim2.fromOffset(8, 6),
+    BackgroundTransparency = 1,
+    Text = "",
+    TextColor3 = Color3.fromRGB(150, 155, 168),
+    Font = Enum.Font.Code,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextWrapped = true,
+    Parent = logBox,
+})
+B(logLabel, "TextColor3", "text")
 ui.log = logLabel
 
-win.Size = UDim2.fromOffset(300, 444)
+local footer = mk("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 18),
+    Position = UDim2.fromOffset(12, 418),
+    BackgroundTransparency = 1,
+    Text = "F=freeze  G=save  R=rollback  ·  hotkey: RightShift",
+    Font = Enum.Font.Code,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    Parent = body,
+})
+B(footer, "TextColor3", "dim")
+
+win.Size = UDim2.fromOffset(336, 588)
 
 getgenv().MDRollback = {
     freeze   = freeze,
@@ -883,17 +1156,41 @@ getgenv().MDRollback = {
     stopAuto  = stopAuto,
     startTraitAuto = startTraitAuto,
     stopTraitAuto  = stopTraitAuto,
+    theme = applyTheme,
 }
 
 loadAuto()
 tbox.Text = AUTO.targets
 
+local uis = game:GetService("UserInputService")
+uis.InputBegan:Connect(function(inp, gp)
+    if gp or uis:GetFocusedTextBox() then return end
+    local k = inp.KeyCode
+    if k == Enum.KeyCode.RightShift then
+        gui.Enabled = not gui.Enabled
+    elseif k == Enum.KeyCode.F then
+        task.spawn(function()
+            if freeze() then
+                setState("frozen", "FROZEN - игра не сохраняется", th().warn)
+            else
+                setState(isFrozen() and "frozen" or "clean", isFrozen() and "FROZEN" or "clean", isFrozen() and th().warn or th().ok)
+            end
+        end)
+    elseif k == Enum.KeyCode.G then
+        task.spawn(function()
+            if unfreeze() then setState("clean", "SAVED - изменения ушли в облако", th().ok) end
+        end)
+    elseif k == Enum.KeyCode.R then
+        task.spawn(function() rollback() end)
+    end
+end)
+
 task.spawn(function()
     task.wait(0.4)
     if isFrozen() then
-        setState("frozen", "FROZEN - игра не сохраняется", Color3.fromRGB(250, 205, 90))
+        setState("frozen", "FROZEN - игра не сохраняется", th().warn)
     else
-        setState("clean", "clean - автосейв активен", Color3.fromRGB(140, 200, 150))
+        setState("clean", "clean - автосейв активен", th().ok)
     end
     log("готов. ключ заморозки: " .. CONFIG.key)
     if not profile() then log("профиль пока не виден - подожди загрузки") end
