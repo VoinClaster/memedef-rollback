@@ -22,6 +22,10 @@ local LP      = Players.LocalPlayer
 local STATE = "clean"    -- clean | frozen | busy
 local LOG   = {}
 local ui    = {}
+local setState   -- assigned in the UI section
+
+local autoActive = false
+local traitAutoActive = false
 
 local function log(msg)
     table.insert(LOG, 1, os.date("%H:%M:%S") .. "  " .. tostring(msg))
@@ -517,8 +521,7 @@ local function summonOnce()
     return true, fresh
 end
 
-local autoActive = false
-local setState
+autoActive = false
 
 local function stopAuto(reason)
     autoActive = false
@@ -618,7 +621,7 @@ local function startAuto()
     end)
 end
 
-local traitAutoActive = false
+traitAutoActive = false
 
 local function stopTraitAuto(reason)
     traitAutoActive = false
