@@ -164,11 +164,11 @@ local AUTO = {
     mode    = "summon", -- "summon" | "trait" (что продолжать после реджойна)
     targets = "Mythic, Legendary, Shiny",  -- legacy text mode (если pairs пустой)
     pulls   = 0,
-    max     = 300,
+    max     = 100000,
     pairs   = {},   -- {id=<unitId>, trait=<traitKey|"">, name=<имя>, traitText=<текст>}
     traitPairs = {}, -- {uid=<uuid>, trait=<traitKey>, name=<имя>, traitText=<текст>}
     traitRolls = 0,
-    traitMax   = 300,
+    traitMax   = 100000,
     selUid = "",
 }
 local STATE_FILE = "mdrb_auto.txt"
