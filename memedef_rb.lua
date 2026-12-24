@@ -153,13 +153,38 @@ end
 local rollbackBusy = false
 
 -- sameServer=false -> переход в другой сервер лобби (без чёрного экрана same-instance глюка)
-local function rejoinTeleport(sameServer)
-    local ok, err
-    if sameServer and type(TPS.TeleportToPlaceInstance) == "function" then
-        ok, err = pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
-    else
-        ok, err = pcall(TPS.Teleport, TPS, CONFIG.lobbyPlace, LP)
+local function pickOtherServer()
+    local ok, body = pcall(game.HttpGet, game, "https://games.roblox.com/v1/games/" .. tostring(CONFIG.lobbyPlace) .. "/servers/Public?limit=100&sortOrder=Desc")
+    if not ok or type(body) ~= "string" or #body < 2 then return nil end
+    local hs = game:GetService("HttpService")
+    local ok2, data = pcall(hs.JSONDecode, hs, body)
+    if not ok2 or type(data) ~= "table" or type(data.data) ~= "table" then return nil end
+    local pick = {}
+    for _, s in ipairs(data.data) do
+        if type(s) == "table" and type(s.id) == "string" and s.id ~= game.JobId
+            and (tonumber(s.playing) or 0) < ((tonumber(s.maxPlayers) or 0) - 1) then
+            pick[#pick + 1] = s.id
+        end
     end
+    if #pick == 0 then return nil end
+    return pick[math.random(1, #pick)]
+end
+
+local function rejoinTeleport(sameServer)
+    if sameServer and type(TPS.TeleportToPlaceInstance) == "function" then
+        local ok, err = pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, game.JobId, LP)
+        if ok then return true end
+        log("teleport error: " .. tostring(err))
+        return false
+    end
+    local jid = pickOtherServer()
+    if jid and type(TPS.TeleportToPlaceInstance) == "function" then
+        log("реджойн на другой сервер: " .. string.sub(jid, 1, 8))
+        local ok, err = pcall(TPS.TeleportToPlaceInstance, TPS, CONFIG.lobbyPlace, jid, LP)
+        if ok then return true end
+        log("teleport error: " .. tostring(err))
+    end
+    local ok, err = pcall(TPS.Teleport, TPS, CONFIG.lobbyPlace, LP)
     if ok then return true end
     log("teleport error: " .. tostring(err))
     return false
