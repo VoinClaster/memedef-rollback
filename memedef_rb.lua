@@ -431,6 +431,19 @@ local function stopAuto(reason)
     if ui.autoBtn then ui.autoBtn.Text = "AUTO ROLL: OFF" end
 end
 
+local function autoSaveOnHit(tag)
+    setState("frozen", tag .. ": цель есть, сохраняю...", Color3.fromRGB(120, 220, 140))
+    log(tag .. ": цель выпала - снимаю заморозку (SAVE)")
+    local ok = unfreeze()
+    if ok then
+        setState("clean", "СОХРАНЕНО - жди 15-30с и заходи", Color3.fromRGB(120, 220, 140))
+        log(tag .. ": SAVE отправлен, изменения уйдут в облако автосейвом. подожди 15-30 сек")
+    else
+        log(tag .. ": SAVE не прошёл - жми SAVE вручную")
+    end
+    return ok
+end
+
 local function autoLoop()
     for _ = 1, 120 do
         local p = profile()
@@ -479,8 +492,8 @@ local function autoLoop()
         log("pull " .. pulls .. ": " .. (desc ~= "" and desc or "нет юнита"))
         if hit then
             log("ЦЕЛЬ ВЫПАЛА: " .. desc)
-            stopAuto("успех - жми SAVE")
-            setState("frozen", "ЦЕЛЬ ЕСТЬ - жми SAVE", Color3.fromRGB(120, 220, 140))
+            autoSaveOnHit("AUTO")
+            stopAuto("успех - авто-SAVE")
             return "keep"
         end
     end
@@ -570,8 +583,9 @@ local function traitAutoLoop()
         for _, tk in ipairs(targets) do if tk == rolled then hit = true break end end
         log("roll " .. rolls .. ": " .. rolled .. (hit and "  <-- ЦЕЛЬ" or ""))
         if hit then
-            stopTraitAuto("успех")
-            setState("frozen", "ЦЕЛЬ ЕСТЬ - жми SAVE", Color3.fromRGB(120, 220, 140))
+            log("ТРЕЙТ-ЦЕЛЬ: " .. rolled)
+            autoSaveOnHit("TRAIT")
+            stopTraitAuto("успех - авто-SAVE")
             return "keep"
         end
     end
