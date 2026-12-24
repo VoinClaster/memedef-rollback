@@ -1812,10 +1812,11 @@ end
 
 local function tCallRemote(remote, ...)
     if remote == nil then return false end
+    local args = { ... }
     local ok = pcall(function()
-        if type(remote.FireServer) == "function" then remote:FireServer(...)
-        elseif type(remote.InvokeServer) == "function" then remote:InvokeServer(...)
-        elseif type(remote.Call) == "function" then remote:Call(...) end
+        if type(remote.FireServer) == "function" then remote:FireServer(unpack(args))
+        elseif type(remote.InvokeServer) == "function" then remote:InvokeServer(unpack(args))
+        elseif type(remote.Call) == "function" then remote:Call(unpack(args)) end
     end)
     return ok
 end
