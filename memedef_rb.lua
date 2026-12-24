@@ -845,6 +845,13 @@ task.spawn(function()
     if not profile() then log("профиль пока не виден - подожди загрузки") end
     task.wait(1.0)
     if AUTO.on and inLobby() then
+        log("AUTO: жду загрузку клиента...")
+        local t0 = os.clock()
+        while os.clock() - t0 < 25 do
+            if game:IsLoaded() and profile() ~= nil then break end
+            task.wait(0.5)
+        end
+        task.wait(12.0)
         if isFrozen() then
             task.wait(4.0)
         end
